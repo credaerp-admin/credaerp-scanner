@@ -1,0 +1,59 @@
+name: pos_scanner
+description: "CredaERP — Mobile Scanner Companion. Scan products directly into the POS billing screen over LAN."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # Camera barcode scanner (ML Kit on Android, Vision on iOS)
+  mobile_scanner: ^6.0.2
+
+  # SQLite for offline product cache & pending scan queue
+  sqflite: ^2.3.3+1
+  path: ^1.9.0
+
+  # State management
+  provider: ^6.1.2
+
+  # Persist server IP, PIN, device ID
+  shared_preferences: ^2.3.3
+
+  # Camera/mic permissions
+  permission_handler: ^11.3.1
+
+  # Haptic feedback on scan
+  vibration: ^2.0.0
+
+  # Date formatting
+  intl: ^0.19.0
+
+  cupertino_icons: ^1.0.8
+  url_launcher: ^6.3.2
+  google_fonts: ^8.2.1
+  share_plus: ^12.0.2
+  path_provider: ^2.1.6
+  printing: ^5.14.3
+
+dev_dependencies:
+  flutter_launcher_icons: ^0.14.2
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/creda_logo.jpg
+    - assets/creda_app_icon.jpg
+
+
+flutter_launcher_icons:
+  android: "launcher_icon"
+  ios: true
+  image_path: "assets/creda_app_icon.jpg"
+  min_sdk_android: 21

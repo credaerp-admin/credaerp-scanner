@@ -1,0 +1,255 @@
+// lib/services/websocket_service.dart
+// WebSocket client for LAN communication with the Arogya POS desktop app.
+// Handles connection, authentication (PIN), auto-reconnect, and message streaming.
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'package:flutter/foundation.dart';
+import '../models/ws_message.dart';
+
+enum ConnectionState {
+  disconnected,
+  connecting,
+  pairing,
+  connected,
+}
+
+class WebSocketService extends ChangeNotifier {
+  WebSocket? _socket;
+  Timer? _reconnectTimer;
+  Timer? _pingTimer;
+
+  ConnectionState _state = ConnectionState.disconnected;
+  String? _host;
+  int _port = 9090;
+  String? _pin;
+  String? _deviceId;
+  String _deviceName = 'CredaERP Scanner';
+
+  int _reconnectAttempts = 0;
+  static const int _maxReconnectAttempts = 10;
+
+  // Public stream of inbound messages from desktop
+  final StreamController<WsMessage> _messageController =
+      StreamController<WsMessage>.broadcast();
+  Stream<WsMessage> get messageStream => _messageController.stream;
+
+  ConnectionState get state => _state;
+  bool get isConnected => _state == ConnectionState.connected;
+  bool get isConnecting =>
+      _state == ConnectionState.connecting ||
+      _state == ConnectionState.pairing;
+  String? get host => _host;
+  int get port => _port;
+
+  // ── Connection ────────────────────────────────────────────────────────────
+
+  Future<void> connect({
+    required String host,
+    required int port,
+    required String pin,
+    required String deviceId,
+    String? deviceName,
+  }) async {
+    _host = host;
+    _port = port;
+    _pin = pin;
+    _deviceId = deviceId;
+    _deviceName = deviceName ?? 'CredaERP Scanner';
+    _reconnectAttempts = 0;
+
+    await _doConnect();
+  }
+
+  Future<void> _doConnect() async {
+    if (_host == null || _pin == null) return;
+
+    _setState(ConnectionState.connecting);
+    _cancelTimers();
+
+    try {
+      final uri = 'ws://$_host:$_port';
+      debugPrint('[WS] Connecting to $uri');
+
+      _socket = await WebSocket.connect(uri).timeout(
+        const Duration(seconds: 8),
+        onTimeout: () => throw TimeoutException('Connection timed out'),
+      );
+
+      _socket!.listen(
+        _onMessage,
+        onDone: _onDisconnected,
+        onError: _onError,
+        cancelOnError: false,
+      );
+
+      _setState(ConnectionState.pairing);
+      _sendRaw({
+        'type': 'PAIR',
+        'pin': _pin,
+        'deviceId': _deviceId,
+        'deviceName': _deviceName,
+      });
+
+      _reconnectAttempts = 0;
+    } catch (e) {
+      debugPrint('[WS] Connection error: $e');
+      _onDisconnected();
+    }
+  }
+
+  void disconnect() {
+    _cancelTimers();
+    _socket?.close();
+    _socket = null;
+    _setState(ConnectionState.disconnected);
+    _reconnectAttempts = _maxReconnectAttempts; // Suppress auto-reconnect
+  }
+
+  void _onMessage(dynamic raw) {
+    if (raw is! String) return;
+    try {
+      final json = jsonDecode(raw) as Map<String, dynamic>;
+      final msg = WsMessage.fromJson(json);
+
+      if (msg.type == WsMessageType.pairOk) {
+        _setState(ConnectionState.connected);
+        _startPingTimer();
+        // Request catalog sync immediately after pairing
+        sendMessage({'type': 'REQUEST_CATALOG'});
+      } else if (msg.type == WsMessageType.pairRejected) {
+        debugPrint('[WS] Pairing rejected: ${msg.getString('reason')}');
+        disconnect();
+      } else if (msg.type == WsMessageType.kicked) {
+        // Operator disconnected us from the desktop pairing dialog
+        debugPrint('[WS] Kicked by operator: ${msg.getString('reason')}');
+        disconnect();
+        // Publish the kicked message so the UI can show a dialog
+      }
+
+      _messageController.add(msg);
+    } catch (e) {
+      debugPrint('[WS] Failed to parse message: $e');
+    }
+  }
+
+  void _onDisconnected() {
+    debugPrint('[WS] Disconnected');
+    _socket = null;
+    _stopPingTimer();
+    if (_state != ConnectionState.disconnected) {
+      _setState(ConnectionState.disconnected);
+      _scheduleReconnect();
+    }
+  }
+
+  void _onError(Object error) {
+    debugPrint('[WS] Error: $error');
+  }
+
+  // ── Sending ───────────────────────────────────────────────────────────────
+
+  /// Sends a scan to the desktop POS.
+  void sendScan(String barcode, int qty) {
+    sendMessage({'type': 'SCAN', 'barcode': barcode, 'qty': qty});
+  }
+
+  /// Sends a remove-item request.
+  void sendRemoveItem(String barcode) {
+    sendMessage({'type': 'REMOVE_ITEM', 'barcode': barcode});
+  }
+
+  /// Sends a clear-cart request.
+  void sendClearCart() {
+    sendMessage({'type': 'CLEAR_CART'});
+  }
+  
+  void sendDismissWarning() {
+    sendMessage({'type': 'DISMISS_WARNING'});
+  }
+
+  /// Sends a checkout request.
+  void sendCheckout(String paymentMode, {String? customerPhone, String? customerName, String? doctorName, double? discountAmount}) {
+    final payload = <String, dynamic>{'type': 'CHECKOUT', 'paymentMode': paymentMode};
+    if (customerPhone != null && customerPhone.isNotEmpty) payload['customerPhone'] = customerPhone;
+    if (doctorName != null && doctorName.isNotEmpty) payload['doctorName'] = doctorName;
+    if (discountAmount != null && discountAmount > 0) payload['discountAmount'] = discountAmount;
+    sendMessage(payload);
+  }
+
+  /// Sends any raw JSON message.
+  void sendMessage(Map<String, dynamic> payload) {
+    if (_socket == null || _socket!.readyState != WebSocket.open) {
+      debugPrint('[WS] Not connected \u2014 dropping message: ${payload['type']}');
+      return;
+    }
+    _sendRaw(payload);
+  }
+
+  void _sendRaw(Map<String, dynamic> payload) {
+    try {
+      _socket?.add(jsonEncode(payload));
+    } catch (e) {
+      debugPrint('[WS] Send error: $e');
+    }
+  }
+
+  // ── Keepalive ─────────────────────────────────────────────────────────────
+
+  void _startPingTimer() {
+    _pingTimer?.cancel();
+    _pingTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      sendMessage({'type': 'PING'});
+    });
+  }
+
+  void _stopPingTimer() {
+    _pingTimer?.cancel();
+    _pingTimer = null;
+  }
+
+  // ── Auto-Reconnect ────────────────────────────────────────────────────────
+
+  void _scheduleReconnect() {
+    if (_reconnectAttempts >= _maxReconnectAttempts) {
+      debugPrint('[WS] Max reconnect attempts reached');
+      return;
+    }
+
+    final delay = Duration(
+      seconds: _reconnectDelay(_reconnectAttempts),
+    );
+    debugPrint('[WS] Reconnecting in ${delay.inSeconds}s (attempt ${_reconnectAttempts + 1})');
+
+    _reconnectTimer = Timer(delay, () {
+      _reconnectAttempts++;
+      _doConnect();
+    });
+  }
+
+  int _reconnectDelay(int attempt) {
+    // Exponential backoff: 2, 4, 8, 16, 30, 30, 30...
+    return [2, 4, 8, 16, 30, 30, 30, 30, 30, 30][attempt.clamp(0, 9)];
+  }
+
+  void _cancelTimers() {
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    _stopPingTimer();
+  }
+
+  void _setState(ConnectionState newState) {
+    if (_state == newState) return;
+    _state = newState;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _cancelTimers();
+    _socket?.close();
+    _messageController.close();
+    super.dispose();
+  }
+}

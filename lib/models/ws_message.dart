@@ -1,0 +1,65 @@
+// lib/models/ws_message.dart
+// Parsed WebSocket message from the desktop POS server
+
+enum WsMessageType {
+  pairChallenge,
+  pairOk,
+  pairRejected,
+  itemFound,
+  itemNotFound,
+  cartState,
+  pong,
+  catalogSync,
+  billGenerated,
+  shiftClosed,
+  error,
+  kicked,
+  stockResult,
+  dashboardResult,
+  regulatoryWarning,
+  unknown,
+}
+
+class WsMessage {
+  final WsMessageType type;
+  final Map<String, dynamic> payload;
+  final String rawType;
+
+  const WsMessage({
+    required this.type,
+    required this.payload,
+    required this.rawType,
+  });
+
+  factory WsMessage.fromJson(Map<String, dynamic> json) {
+    final rawType = json['type'] as String? ?? '';
+    final type = _parseType(rawType);
+    // Return whole json as payload (minus type field)
+    final payload = Map<String, dynamic>.from(json)..remove('type');
+    return WsMessage(type: type, payload: payload, rawType: rawType);
+  }
+
+  static WsMessageType _parseType(String raw) => switch (raw) {
+        'PAIR_CHALLENGE' => WsMessageType.pairChallenge,
+        'PAIR_OK'        => WsMessageType.pairOk,
+        'PAIR_REJECTED'  => WsMessageType.pairRejected,
+        'ITEM_FOUND'     => WsMessageType.itemFound,
+        'ITEM_NOT_FOUND' => WsMessageType.itemNotFound,
+        'CART_STATE'     => WsMessageType.cartState,
+        'PONG'           => WsMessageType.pong,
+        'CATALOG_SYNC'   => WsMessageType.catalogSync,
+        'BILL_GENERATED' => WsMessageType.billGenerated,
+        'SHIFT_CLOSED'   => WsMessageType.shiftClosed,
+        'ERROR'          => WsMessageType.error,
+        'KICKED'         => WsMessageType.kicked,
+        'STOCK_RESULT'   => WsMessageType.stockResult,
+        'DASHBOARD_RESULT' => WsMessageType.dashboardResult,
+        'REGULATORY_WARNING' => WsMessageType.regulatoryWarning,
+        _                => WsMessageType.unknown,
+      };
+
+  String? getString(String key) => payload[key] as String?;
+  double? getDouble(String key) =>
+      double.tryParse(payload[key]?.toString() ?? '');
+  List<dynamic>? getList(String key) => payload[key] as List<dynamic>?;
+}
