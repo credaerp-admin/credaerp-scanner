@@ -85,7 +85,12 @@ jobs:
           test -n "$ANDROID_KEY_ALIAS"
           test -n "$ANDROID_KEY_PASSWORD"
 
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/credaerp-upload.jks
+          # GitHub may preserve copied line breaks; remove whitespace before decoding.
+          KEYSTORE_BASE64_CLEAN=$(printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]')
+          printf '%s' "$KEYSTORE_BASE64_CLEAN" | base64 --decode > android/credaerp-upload.jks
+          keytool -list -keystore android/credaerp-upload.jks \
+            -storepass "$ANDROID_KEYSTORE_PASSWORD" \
+            -alias "$ANDROID_KEY_ALIAS" >/dev/null
           cat > android/key.properties <<EOF
           storeFile=credaerp-upload.jks
           storePassword=$ANDROID_KEYSTORE_PASSWORD
