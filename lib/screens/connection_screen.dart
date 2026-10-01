@@ -191,10 +191,10 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
                 Container(
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
-                    color: AppTheme.success.withOpacity(0.1),
+                    color: AppTheme.success.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(12),
                     border:
-                        Border.all(color: AppTheme.success.withOpacity(0.4)),
+                        Border.all(color: AppTheme.success.withValues(alpha: 0.4)),
                   ),
                   child: Column(
                     children: [
@@ -398,7 +398,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
                   color: AppTheme.surface,
                   borderRadius: BorderRadius.circular(10),
                   border:
-                      Border.all(color: AppTheme.primaryLight.withOpacity(0.3)),
+                      Border.all(color: AppTheme.primaryLight.withValues(alpha: 0.3)),
                 ),
                 child: const Column(
                   crossAxisAlignment: CrossAxisAlignment.start,

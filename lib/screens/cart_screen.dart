@@ -211,7 +211,7 @@ class _CartScreenState extends State<CartScreen> {
             Container(
               width: double.infinity,
               padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
-              color: AppTheme.warning.withOpacity(0.15),
+              color: AppTheme.warning.withValues(alpha: 0.15),
               child: Row(
                 children: [
                   const Icon(Icons.cloud_queue,
@@ -356,16 +356,16 @@ class _CartScreenState extends State<CartScreen> {
   Future<void> _confirmClearCart(BuildContext ctx, CartProvider cart) async {
     final confirmed = await showDialog<bool>(
       context: ctx,
-      builder: (_) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         title: const Text('Clear Cart?'),
         content:
             const Text('This will remove all items from the desktop POS cart.'),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(_, false),
+              onPressed: () => Navigator.pop(dialogContext, false),
               child: const Text('Cancel')),
           TextButton(
-              onPressed: () => Navigator.pop(_, true),
+              onPressed: () => Navigator.pop(dialogContext, true),
               child:
                   const Text('Clear', style: TextStyle(color: AppTheme.error))),
         ],

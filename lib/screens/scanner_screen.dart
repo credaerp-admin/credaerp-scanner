@@ -161,7 +161,7 @@ class _ScannerScreenState extends State<ScannerScreen>
                       padding: const EdgeInsets.symmetric(
                           horizontal: 8, vertical: 5),
                       decoration: BoxDecoration(
-                        color: AppTheme.warning.withOpacity(0.9),
+                        color: AppTheme.warning.withValues(alpha: 0.9),
                         borderRadius: BorderRadius.circular(20),
                       ),
                       child: Text(
@@ -216,7 +216,7 @@ class _ScannerScreenState extends State<ScannerScreen>
             right: 0,
             child: SafeArea(
               child: Container(
-                color: Colors.black.withOpacity(0.7),
+                color: Colors.black.withValues(alpha: 0.7),
                 padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
                 child: Row(
                   children: [
@@ -414,8 +414,8 @@ class _CornerPainter extends CustomPainter {
     const r = 10.0;
 
     // Top-left
-    canvas.drawLine(Offset(r, 0), Offset(r + len, 0), paint);
-    canvas.drawLine(Offset(0, r), Offset(0, r + len), paint);
+    canvas.drawLine(const Offset(r, 0), const Offset(r + len, 0), paint);
+    canvas.drawLine(const Offset(0, r), const Offset(0, r + len), paint);
     canvas.drawArc(
         const Rect.fromLTWH(0, 0, r * 2, r * 2), -1.57, -1.57, false, paint);
 

@@ -91,7 +91,7 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
                         shape: BoxShape.circle,
                         boxShadow: [
                           BoxShadow(
-                            color: AppTheme.primaryDark.withOpacity(0.15),
+                            color: AppTheme.primaryDark.withValues(alpha: 0.15),
                             blurRadius: 30,
                             spreadRadius: 10,
                             offset: const Offset(0, 10),
