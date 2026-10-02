@@ -17,8 +17,14 @@ class CartProvider extends ChangeNotifier {
   String? _lastInvoiceNo;
   String? _lastReceiptText;
   String? _lastPdfBase64;
+  String? _lastCustomerName;
+  String? _lastCustomerPhone;
+  String? _lastWhatsappMessage;
   String? get lastReceiptText => _lastReceiptText;
   String? get lastPdfBase64 => _lastPdfBase64;
+  String? get lastCustomerName => _lastCustomerName;
+  String? get lastCustomerPhone => _lastCustomerPhone;
+  String? get lastWhatsappMessage => _lastWhatsappMessage;
 
   CartProvider({required WebSocketService wsService}) : _wsService = wsService {
     _msgSub = _wsService.messageStream.listen(_onMessage);
@@ -37,6 +43,7 @@ class CartProvider extends ChangeNotifier {
       case WsMessageType.cartState:
         _updateCart(msg);
       case WsMessageType.itemFound:
+        _mergeScanAcknowledgement(msg);
         break;
       case WsMessageType.billGenerated:
         // Bill was finalized on the desktop POS — clear the cart immediately
@@ -48,6 +55,9 @@ class CartProvider extends ChangeNotifier {
         _lastInvoiceNo = msg.getString('invoiceNo');
         _lastReceiptText = msg.getString('receiptText');
         _lastPdfBase64 = msg.getString('pdfBase64');
+        _lastCustomerName = msg.getString('customerName');
+        _lastCustomerPhone = msg.getString('customerPhone');
+        _lastWhatsappMessage = msg.getString('whatsappMessage');
         notifyListeners();
       case WsMessageType.error:
         _lastError = msg.getString('message') ?? 'Unknown error';
@@ -77,9 +87,50 @@ class CartProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Shows a scanned item immediately if the CART_STATE follow-up is delayed
+  /// or dropped by the LAN connection. CART_STATE remains authoritative and
+  /// replaces this optimistic entry when it arrives.
+  void _mergeScanAcknowledgement(WsMessage msg) {
+    final barcode = msg.getString('barcode') ?? '';
+    if (barcode.isEmpty) return;
+    final packs = (msg.payload['qty'] as num?)?.toInt() ?? 1;
+    final packCount = (msg.payload['packCount'] as num?)?.toInt() ?? 1;
+    final totalUnits = packs * (packCount > 0 ? packCount : 1);
+    final index = _items.indexWhere((item) => item.barcode == barcode);
+    if (index >= 0) {
+      final current = _items[index];
+      final nextQuantity = current.quantity + totalUnits;
+      _items[index] = CartItem(
+        barcode: current.barcode,
+        name: current.name,
+        quantity: nextQuantity,
+        unitPrice: current.unitPrice,
+        discountPercent: current.discountPercent,
+        backendLineTotal: msg.getDouble('lineTotal') ?? 0.0,
+        packSize: current.packSize,
+        allowLooseSale: current.allowLooseSale,
+      );
+    } else {
+      _items.add(CartItem(
+        barcode: barcode,
+        name: msg.getString('itemName') ?? 'Unknown item',
+        quantity: totalUnits,
+        unitPrice: msg.getDouble('mrp') ?? 0.0,
+        backendLineTotal: msg.getDouble('lineTotal') ?? 0.0,
+        packSize: packCount > 0 ? packCount : 1,
+        allowLooseSale: msg.payload['allowLooseSale'] == true,
+      ));
+    }
+    // ITEM_FOUND is intentionally optimistic. Keep the footer useful even
+    // before the authoritative CART_STATE arrives from the desktop.
+    _grandTotal = _items.fold(0.0, (sum, item) => sum + item.lineTotal);
+    notifyListeners();
+  }
+
   /// Optimistically removes an item from local state and sends to desktop.
   void removeItem(String barcode) {
     _items.removeWhere((i) => i.barcode == barcode);
+    _grandTotal = _items.fold(0.0, (sum, item) => sum + item.lineTotal);
     _wsService.sendRemoveItem(barcode);
     notifyListeners();
   }
@@ -114,12 +165,28 @@ class CartProvider extends ChangeNotifier {
     }
     final idx = _items.indexWhere((i) => i.barcode == barcode);
     if (idx != -1) {
-      _items[idx].quantity = qty;
+      final current = _items[idx];
+      // Clear the old server line total so the UI recalculates immediately.
+      // The next CART_STATE replaces this optimistic value with the exact
+      // tax/discount calculation from the POS terminal.
+      _items[idx] = CartItem(
+        barcode: current.barcode,
+        name: current.name,
+        quantity: qty,
+        unitPrice: current.unitPrice,
+        discountPercent: current.discountPercent,
+        backendLineTotal: 0.0,
+        packSize: current.packSize,
+        allowLooseSale: current.allowLooseSale,
+      );
       _wsService.sendMessage({
         'type': 'UPDATE_QTY',
         'barcode': barcode,
-        'qty': qty,
+        // Cart quantity is displayed in total sellable units. The desktop
+        // converts this back to package + loose quantities using pack size.
+        'totalUnits': qty,
       });
+      _grandTotal = _items.fold(0.0, (sum, item) => sum + item.lineTotal);
       notifyListeners();
     }
   }
@@ -128,7 +195,29 @@ class CartProvider extends ChangeNotifier {
     _lastInvoiceNo = null;
     _lastReceiptText = null;
     _lastPdfBase64 = null;
+    _lastCustomerName = null;
+    _lastCustomerPhone = null;
+    _lastWhatsappMessage = null;
     notifyListeners();
+  }
+
+  /// Confirms that the mobile user has seen the generated bill. The desktop
+  /// uses this acknowledgement to close its remote-checkout confirmation.
+  void acknowledgeBill(String invoiceNo) {
+    _wsService.sendMessage({
+      'type': 'BILL_ACK',
+      'invoiceNo': invoiceNo,
+    });
+  }
+
+  /// Tells the desktop that mobile is handling the receipt, so any desktop
+  /// invoice preview opened for the remote checkout can be closed.
+  void notifyBillAction(String invoiceNo, String action) {
+    _wsService.sendMessage({
+      'type': 'BILL_ACTION',
+      'invoiceNo': invoiceNo,
+      'action': action,
+    });
   }
 
   /// Sends a checkout request.

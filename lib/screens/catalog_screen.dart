@@ -11,6 +11,27 @@ import '../services/database_service.dart';
 import '../providers/connection_provider.dart';
 import '../models/ws_message.dart';
 
+String _formatExpiry(dynamic value) {
+  final raw = value?.toString().trim() ?? '';
+  if (raw.isEmpty) return '-';
+
+  // Desktop currently sends ISO dates (YYYY-MM-DD). Display only month/year.
+  final iso = RegExp(r'^(\d{4})-(\d{1,2})').firstMatch(raw);
+  if (iso != null) {
+    return '${iso.group(2)!.padLeft(2, '0')}/${iso.group(1)!.substring(2)}';
+  }
+
+  // Also accept MM/YYYY, MM-YYYY, MM/YY, or MM-YY from older data.
+  final monthYear = RegExp(r'^(\d{1,2})[/-](\d{2}|\d{4})').firstMatch(raw);
+  if (monthYear != null) {
+    final month = monthYear.group(1)!.padLeft(2, '0');
+    final year = monthYear.group(2)!;
+    return '$month/${year.length == 4 ? year.substring(2) : year}';
+  }
+
+  return raw;
+}
+
 
 class CatalogScreen extends StatefulWidget {
   const CatalogScreen({super.key});
@@ -397,7 +418,7 @@ class _StockCheckBottomSheetState extends State<_StockCheckBottomSheet> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(b['batchNo'] ?? '-', style: const TextStyle(fontWeight: FontWeight.bold)),
-                            Text('Exp: ${b['expiry'] ?? '-'}', style: const TextStyle(fontSize: 12, color: AppTheme.textMuted)),
+                            Text('Exp: ${_formatExpiry(b['expiry'])}', style: const TextStyle(fontSize: 12, color: AppTheme.textMuted)),
                           ],
                         ),
                       ),

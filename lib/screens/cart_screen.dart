@@ -1,13 +1,14 @@
 // lib/screens/cart_screen.dart
 // Mirrors the desktop's live cart state. All changes send commands to desktop.
 
-import 'dart:io' as io;
 import 'dart:convert' as convert;
+import 'dart:io' as io;
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:flutter/services.dart';
 import 'package:printing/printing.dart';
 import '../app_theme.dart';
 import '../models/cart_item.dart';
@@ -67,6 +68,9 @@ class _CartScreenState extends State<CartScreen> {
       final invoiceNo = cartProvider.lastInvoiceNo!;
       final receiptText = cartProvider.lastReceiptText;
       final pdfBase64 = cartProvider.lastPdfBase64; // capture before clear
+      final customerName = cartProvider.lastCustomerName;
+      final customerPhone = cartProvider.lastCustomerPhone;
+      final whatsappMessage = cartProvider.lastWhatsappMessage;
       cartProvider.clearLastInvoice();
 
       showDialog(
@@ -97,12 +101,17 @@ class _CartScreenState extends State<CartScreen> {
                 ElevatedButton.icon(
                   onPressed: () async {
                     final messenger = ScaffoldMessenger.of(ctx);
+                    cartProvider.notifyBillAction(invoiceNo, 'PRINT');
+                    // Any mobile receipt action also acknowledges the bill so
+                    // the desktop confirmation and invoice preview both close.
+                    cartProvider.acknowledgeBill(invoiceNo);
                     if (pdfBase64 != null && pdfBase64.isNotEmpty) {
                       try {
-                        final bytes = convert.base64Decode(pdfBase64);
+                        final bytes = convert.base64Decode(
+                            pdfBase64.replaceAll(RegExp(r'\s+'), ''));
                         await Printing.layoutPdf(
                           onLayout: (_) async => bytes,
-                          name: 'Invoice_$invoiceNo.pdf',
+                          name: _invoicePdfFileName(invoiceNo),
                         );
                       } catch (e) {
                         messenger.showSnackBar(
@@ -131,19 +140,54 @@ class _CartScreenState extends State<CartScreen> {
                 ElevatedButton.icon(
                   onPressed: () async {
                     final messenger = ScaffoldMessenger.of(ctx);
+                    cartProvider.notifyBillAction(invoiceNo, 'SHARE');
+                    // Close the desktop confirmation immediately, even if the
+                    // Android share sheet is dismissed or unavailable.
+                    cartProvider.acknowledgeBill(invoiceNo);
                     if (pdfBase64 != null && pdfBase64.isNotEmpty) {
                       try {
-                        final bytes = convert.base64Decode(pdfBase64);
-                        final dir = await getTemporaryDirectory();
-                        final file =
-                            io.File('${dir.path}/Invoice_$invoiceNo.pdf');
-                        await file.writeAsBytes(bytes);
-                        await SharePlus.instance.share(ShareParams(
-                            files: [XFile(file.path)], text: receiptText));
+                        final bytes = convert.base64Decode(
+                            pdfBase64.replaceAll(RegExp(r'\s+'), ''));
+                        if (bytes.isEmpty) {
+                          throw StateError('Invoice PDF is empty');
+                        }
+                        final fileName = _invoicePdfFileName(invoiceNo);
+                        final message = _invoiceWhatsAppMessage(
+                            invoiceNo, receiptText, customerName,
+                            whatsappMessage);
+
+                        // Android can target the customer's WhatsApp chat and
+                        // attach the PDF in the same share intent. Other
+                        // platforms use the standard share sheet below.
+                        var sharedToWhatsApp = false;
+                        if (customerPhone != null && customerPhone.isNotEmpty) {
+                          final dir = await getTemporaryDirectory();
+                          final file = io.File('${dir.path}/$fileName');
+                          await file.writeAsBytes(bytes, flush: true);
+                          sharedToWhatsApp = await _shareToWhatsApp(
+                              file.path, customerPhone, message);
+                        }
+                        if (!sharedToWhatsApp) {
+                          final shareResult =
+                              await SharePlus.instance.share(ShareParams(
+                            files: [
+                              XFile.fromData(bytes,
+                                  mimeType: 'application/pdf', name: fileName)
+                            ],
+                            text: message,
+                            subject: 'Invoice $invoiceNo',
+                          ));
+                          if (shareResult.status ==
+                              ShareResultStatus.unavailable) {
+                            throw StateError(
+                                'No application can share PDF files');
+                          }
+                        }
                       } catch (e) {
+                        debugPrint('Invoice share failed: $e');
                         messenger.showSnackBar(
-                          const SnackBar(
-                              content: Text('Could not share PDF invoice.')),
+                          SnackBar(
+                              content: Text('Could not share PDF invoice: $e')),
                         );
                       }
                     } else {
@@ -175,12 +219,58 @@ class _CartScreenState extends State<CartScreen> {
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Close', style: TextStyle(fontSize: 16)),
+                  onPressed: () {
+                cartProvider.notifyBillAction(invoiceNo, 'CLOSE');
+                cartProvider.acknowledgeBill(invoiceNo);
+                Navigator.pop(ctx);
+              },
+              child: const Text('OK', style: TextStyle(fontSize: 16)),
             ),
           ],
         ),
       );
+    }
+  }
+
+  String _invoicePdfFileName(String invoiceNo) {
+    // Invoice numbers may contain '/', which is a path separator on Android.
+    final safeInvoiceNo = invoiceNo.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
+    return '$safeInvoiceNo.pdf';
+  }
+
+  String _invoiceWhatsAppMessage(
+      String invoiceNo,
+      String? receiptText,
+      String? customerName,
+      String? whatsappMessage) {
+    if (whatsappMessage != null && whatsappMessage.trim().isNotEmpty) {
+      return whatsappMessage;
+    }
+    final name = customerName != null && customerName.trim().isNotEmpty
+        ? customerName.trim()
+        : 'Customer';
+    if (receiptText != null && receiptText.trim().isNotEmpty) {
+      return 'Dear $name,\n\n$receiptText';
+    }
+    return 'Dear $name,\n\nPlease find your invoice $invoiceNo attached.';
+  }
+
+  Future<bool> _shareToWhatsApp(
+      String filePath, String phone, String message) async {
+    if (!io.Platform.isAndroid) return false;
+    try {
+      final result = await const MethodChannel('com.credaerp.pos/whatsapp')
+          .invokeMethod<bool>('shareInvoice', {
+        'filePath': filePath,
+        'phone': phone,
+        'message': message,
+      });
+      return result == true;
+    } on PlatformException catch (e) {
+      debugPrint('Direct WhatsApp share unavailable: ${e.message}');
+      return false;
+    } on MissingPluginException {
+      return false;
     }
   }
 
@@ -407,94 +497,106 @@ class _CheckoutBottomSheetState extends State<_CheckoutBottomSheet> {
       );
       return;
     }
+    final doctorName =
+        _doctorCtrl.text.trim().isEmpty ? 'Self' : _doctorCtrl.text.trim();
     Navigator.pop(context);
     widget.cart.sendCheckout(
       mode,
       customerPhone: _phoneCtrl.text.trim(),
       customerName: _nameCtrl.text.trim(),
-      doctorName: _doctorCtrl.text.trim(),
+      doctorName: doctorName,
       discountAmount: double.tryParse(_discountCtrl.text.trim()),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final mediaQuery = MediaQuery.of(context);
+    final maxSheetHeight = mediaQuery.size.height * 0.85;
+
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Text('Checkout Details',
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 16),
-          TextField(
-            controller: _phoneCtrl,
-            keyboardType: TextInputType.phone,
-            decoration: const InputDecoration(
-              labelText: 'Customer Mobile (Required for Credit)',
-              prefixIcon: Icon(Icons.phone),
-              border: OutlineInputBorder(),
-            ),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: maxSheetHeight),
+        child: SingleChildScrollView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('Checkout Details',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 16),
+              TextField(
+                controller: _phoneCtrl,
+                keyboardType: TextInputType.phone,
+                decoration: const InputDecoration(
+                  labelText: 'Customer Mobile (Required for Credit)',
+                  prefixIcon: Icon(Icons.phone),
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _nameCtrl,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(
+                  labelText: 'Customer Name (Optional)',
+                  prefixIcon: Icon(Icons.person),
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _doctorCtrl,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(
+                  labelText: 'Doctor Name (Optional)',
+                  prefixIcon: Icon(Icons.medical_services),
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _discountCtrl,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(
+                  labelText: 'Global Discount (₹)',
+                  prefixIcon: Icon(Icons.discount),
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 24),
+              const Text('Select Payment Mode',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 16),
+              _PaymentModeButton(
+                icon: Icons.payments,
+                label: 'Cash',
+                onPressed: () => _onCheckout('Cash'),
+              ),
+              const SizedBox(height: 12),
+              _PaymentModeButton(
+                icon: Icons.credit_card,
+                label: 'Card',
+                onPressed: () => _onCheckout('Card'),
+              ),
+              const SizedBox(height: 12),
+              _PaymentModeButton(
+                icon: Icons.qr_code_scanner,
+                label: 'UPI',
+                onPressed: () => _onCheckout('UPI'),
+              ),
+              const SizedBox(height: 12),
+              _PaymentModeButton(
+                icon: Icons.menu_book,
+                label: 'Credit (Udhar Khata)',
+                onPressed: () => _onCheckout('Credit'),
+              ),
+            ],
           ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _nameCtrl,
-            textCapitalization: TextCapitalization.words,
-            decoration: const InputDecoration(
-              labelText: 'Customer Name (Optional)',
-              prefixIcon: Icon(Icons.person),
-              border: OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _doctorCtrl,
-            textCapitalization: TextCapitalization.words,
-            decoration: const InputDecoration(
-              labelText: 'Doctor Name (Optional)',
-              prefixIcon: Icon(Icons.medical_services),
-              border: OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _discountCtrl,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: const InputDecoration(
-              labelText: 'Global Discount (₹)',
-              prefixIcon: Icon(Icons.discount),
-              border: OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: 24),
-          const Text('Select Payment Mode',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 16),
-          _PaymentModeButton(
-            icon: Icons.payments,
-            label: 'Cash',
-            onPressed: () => _onCheckout('Cash'),
-          ),
-          const SizedBox(height: 12),
-          _PaymentModeButton(
-            icon: Icons.credit_card,
-            label: 'Card',
-            onPressed: () => _onCheckout('Card'),
-          ),
-          const SizedBox(height: 12),
-          _PaymentModeButton(
-            icon: Icons.qr_code_scanner,
-            label: 'UPI',
-            onPressed: () => _onCheckout('UPI'),
-          ),
-          const SizedBox(height: 12),
-          _PaymentModeButton(
-            icon: Icons.menu_book,
-            label: 'Credit (Udhar Khata)',
-            onPressed: () => _onCheckout('Credit'),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -561,7 +663,8 @@ class _CartItemCard extends StatelessWidget {
                           constraints: const BoxConstraints(),
                           onPressed: () {
                             cartProvider.updateItemQuantity(
-                                item.barcode, item.quantity - 1);
+                                item.barcode,
+                                item.quantity - (item.allowLooseSale ? 1 : item.packSize));
                           },
                         ),
                         const SizedBox(width: 8),
@@ -576,7 +679,8 @@ class _CartItemCard extends StatelessWidget {
                           constraints: const BoxConstraints(),
                           onPressed: () {
                             cartProvider.updateItemQuantity(
-                                item.barcode, item.quantity + 1);
+                                item.barcode,
+                                item.quantity + (item.allowLooseSale ? 1 : item.packSize));
                           },
                         ),
                       ],

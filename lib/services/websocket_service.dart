@@ -173,6 +173,7 @@ class WebSocketService extends ChangeNotifier {
   void sendCheckout(String paymentMode, {String? customerPhone, String? customerName, String? doctorName, double? discountAmount}) {
     final payload = <String, dynamic>{'type': 'CHECKOUT', 'paymentMode': paymentMode};
     if (customerPhone != null && customerPhone.isNotEmpty) payload['customerPhone'] = customerPhone;
+    if (customerName != null && customerName.isNotEmpty) payload['customerName'] = customerName;
     if (doctorName != null && doctorName.isNotEmpty) payload['doctorName'] = doctorName;
     if (discountAmount != null && discountAmount > 0) payload['discountAmount'] = discountAmount;
     sendMessage(payload);

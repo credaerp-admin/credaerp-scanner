@@ -81,14 +81,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _buildDashboardView() {
-    final salesVal = _dashboardData!['salesValue'] ?? 0.0;
-    final salesCnt = _dashboardData!['salesCount'] ?? 0;
-    final retVal = _dashboardData!['returnsValue'] ?? 0.0;
+    double amount(String key) =>
+        double.tryParse(_dashboardData![key]?.toString() ?? '') ?? 0.0;
+    int count(String key) =>
+        int.tryParse(_dashboardData![key]?.toString() ?? '') ?? 0;
+
+    final salesVal = amount('salesValue');
+    final salesCnt = count('salesCount');
+    final retVal = amount('returnsValue');
     
-    final cash = _dashboardData!['cash'] ?? 0.0;
-    final card = _dashboardData!['card'] ?? 0.0;
-    final upi = _dashboardData!['upi'] ?? 0.0;
-    final credit = _dashboardData!['credit'] ?? 0.0;
+    final cash = amount('cash');
+    final card = amount('card');
+    final upi = amount('upi');
+    final credit = amount('credit');
     
     return RefreshIndicator(
       onRefresh: () async => _fetchDashboard(),
