@@ -9,6 +9,7 @@ class Product {
   final String unitCode;
   final String category;
   final String syncedAt;
+  final int availableNetQty;
 
   const Product({
     required this.barcode,
@@ -18,6 +19,7 @@ class Product {
     this.unitCode = '',
     this.category = '',
     this.syncedAt = '',
+    this.availableNetQty = 0,
   });
 
   factory Product.fromJson(Map<String, dynamic> json) => Product(
@@ -28,6 +30,7 @@ class Product {
         unitCode: json['unitCode'] as String? ?? '',
         category: json['category'] as String? ?? '',
         syncedAt: json['syncedAt'] as String? ?? '',
+        availableNetQty: int.tryParse((json['availableNetQty'] ?? json['currentStock'] ?? 0).toString()) ?? 0,
       );
 
   factory Product.fromDb(Map<String, dynamic> row) => Product(
@@ -38,6 +41,7 @@ class Product {
         unitCode: row['unit_code'] as String? ?? '',
         category: row['category'] as String? ?? '',
         syncedAt: row['synced_at'] as String? ?? '',
+        availableNetQty: (row['available_net_qty'] as num?)?.toInt() ?? 0,
       );
 
   Map<String, dynamic> toDbMap() => {
@@ -48,6 +52,7 @@ class Product {
         'unit_code': unitCode,
         'category': category,
         'synced_at': syncedAt,
+        'available_net_qty': availableNetQty,
       };
 
   @override

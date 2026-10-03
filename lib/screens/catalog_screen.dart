@@ -77,11 +77,13 @@ class _CatalogScreenState extends State<CatalogScreen> {
     });
   }
 
-  void _addToCart(Product product) {
-    context.read<ScannerProvider>().processScan(product.barcode);
+  void _addToCart(Product product, {String? batchNo}) {
+    context.read<ScannerProvider>().processScan(product.barcode, batchNo: batchNo);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('Added: ${product.name}'),
+        content: Text(batchNo == null || batchNo.isEmpty
+            ? 'Added: ${product.name}'
+            : 'Added: ${product.name} (Batch $batchNo)'),
         backgroundColor: AppTheme.success,
         duration: const Duration(seconds: 2),
         behavior: SnackBarBehavior.floating,
@@ -93,9 +95,9 @@ class _CatalogScreenState extends State<CatalogScreen> {
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (bCtx) => _StockCheckBottomSheet(product: product, onAddToCart: () {
+      builder: (bCtx) => _StockCheckBottomSheet(product: product, onAddToCart: (batchNo) {
         Navigator.pop(bCtx);
-        _addToCart(product);
+        _addToCart(product, batchNo: batchNo);
       }),
     );
   }
@@ -214,6 +216,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                             return Card(
                               margin: EdgeInsets.zero,
                               child: ListTile(
+                                isThreeLine: true,
                                 contentPadding: const EdgeInsets.symmetric(
                                     horizontal: 16, vertical: 8),
                                 title: Text(p.name,
@@ -232,9 +235,17 @@ class _CatalogScreenState extends State<CatalogScreen> {
                                       Text(p.category,
                                           style: const TextStyle(
                                               fontSize: 11, color: AppTheme.textMuted)),
+                                    Text('Available: ${p.availableNetQty}',
+                                        style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w600,
+                                            color: p.availableNetQty > 0
+                                                ? AppTheme.success
+                                                : AppTheme.error)),
                                   ],
                                 ),
                                 trailing: Column(
+                                  mainAxisSize: MainAxisSize.min,
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   crossAxisAlignment: CrossAxisAlignment.end,
                                   children: [
@@ -267,7 +278,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
 
 class _StockCheckBottomSheet extends StatefulWidget {
   final Product product;
-  final VoidCallback onAddToCart;
+  final ValueChanged<String?> onAddToCart;
   const _StockCheckBottomSheet({required this.product, required this.onAddToCart});
 
   @override
@@ -333,12 +344,21 @@ class _StockCheckBottomSheetState extends State<_StockCheckBottomSheet> {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
+    final item = _stockData?['item'] as Map<String, dynamic>?;
+    final batches = (_stockData?['batches'] as List<dynamic>?) ?? const [];
+    final totalStock = int.tryParse('${item?['currentStock'] ?? 0}') ?? 0;
+    final hasBatches = batches.isNotEmpty;
+
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(context).size.height * .82,
+        ),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -361,17 +381,34 @@ class _StockCheckBottomSheetState extends State<_StockCheckBottomSheet> {
             _buildStockDetails(_stockData!),
           ],
           
-          const SizedBox(height: 24),
-          ElevatedButton.icon(
-            onPressed: widget.onAddToCart,
-            icon: const Icon(Icons.add_shopping_cart),
-            label: const Text('Add to Cart'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.success,
-              padding: const EdgeInsets.symmetric(vertical: 16),
-            ),
+              if (!hasBatches && _stockData != null && item != null) ...[
+                const SizedBox(height: 16),
+                if (totalStock > 0)
+                  ElevatedButton.icon(
+                    onPressed: () => widget.onAddToCart(null),
+                    icon: const Icon(Icons.add_shopping_cart),
+                    label: const Text('Add to Cart'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.success,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                  )
+                else
+                  Container(
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    decoration: BoxDecoration(
+                      color: Colors.grey.shade100,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: Colors.grey.shade300),
+                    ),
+                    child: const Center(
+                      child: Text('Out of stock', style: TextStyle(color: AppTheme.textMuted, fontWeight: FontWeight.w600)),
+                    ),
+                  ),
+              ],
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -394,7 +431,22 @@ class _StockCheckBottomSheetState extends State<_StockCheckBottomSheet> {
         const Text('Available Batches', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
         const SizedBox(height: 8),
         if (batches.isEmpty)
-          const Text('No active batches found.', style: TextStyle(color: AppTheme.textMuted))
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: Colors.grey.shade50,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: Colors.grey.shade200),
+            ),
+            child: const Row(
+              children: [
+                Icon(Icons.info_outline, size: 18, color: AppTheme.textMuted),
+                SizedBox(width: 8),
+                Expanded(child: Text('No active batches found', style: TextStyle(color: AppTheme.textMuted))),
+              ],
+            ),
+          )
         else
           Container(
             decoration: BoxDecoration(
@@ -413,23 +465,35 @@ class _StockCheckBottomSheetState extends State<_StockCheckBottomSheet> {
                   child: Row(
                     children: [
                       Expanded(
-                        flex: 2,
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(b['batchNo'] ?? '-', style: const TextStyle(fontWeight: FontWeight.bold)),
+                            Text(b['batchNo'] ?? '-', style: const TextStyle(fontWeight: FontWeight.bold), overflow: TextOverflow.ellipsis),
                             Text('Exp: ${_formatExpiry(b['expiry'])}', style: const TextStyle(fontSize: 12, color: AppTheme.textMuted)),
                           ],
                         ),
                       ),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Text('Qty: ${b['stock']}', style: const TextStyle(fontWeight: FontWeight.w600, color: AppTheme.primary)),
-                            if (b['rack'] != null && b['rack'].toString().isNotEmpty)
-                              Text('Rack: ${b['rack']}', style: const TextStyle(fontSize: 12, color: AppTheme.textMuted)),
-                          ],
+                      const SizedBox(width: 8),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text('Qty: ${b['stock']}', style: const TextStyle(fontWeight: FontWeight.w600, color: AppTheme.primary)),
+                          if (b['rack'] != null && b['rack'].toString().isNotEmpty)
+                            Text('Rack: ${b['rack']}', style: const TextStyle(fontSize: 12, color: AppTheme.textMuted)),
+                        ],
+                      ),
+                      const SizedBox(width: 8),
+                      SizedBox(
+                        width: 58,
+                        child: OutlinedButton(
+                          onPressed: (int.tryParse('${b['stock']}') ?? 0) > 0
+                              ? () => widget.onAddToCart(b['batchNo']?.toString())
+                              : null,
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+                            minimumSize: Size.zero,
+                          ),
+                          child: const Text('Add'),
                         ),
                       ),
                     ],

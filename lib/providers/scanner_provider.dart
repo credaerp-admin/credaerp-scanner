@@ -50,7 +50,7 @@ class ScannerProvider extends ChangeNotifier {
   // ── Scan Entry Point ─────────────────────────────────────────────────────
 
   /// Called when the camera detects a barcode.
-  Future<void> processScan(String barcode, {int qty = 1}) async {
+  Future<void> processScan(String barcode, {int qty = 1, String? batchNo}) async {
     if (_isProcessing) return;
     _isProcessing = true;
     notifyListeners();
@@ -58,7 +58,7 @@ class ScannerProvider extends ChangeNotifier {
     try {
       if (_ws.isConnected) {
         // Online: send to desktop immediately
-        _ws.sendScan(barcode, qty);
+        _ws.sendScan(barcode, qty, batchNo: batchNo);
         // Result will arrive via ITEM_FOUND / ITEM_NOT_FOUND message
       } else {
         // Offline: look up locally and queue

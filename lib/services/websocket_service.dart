@@ -151,8 +151,10 @@ class WebSocketService extends ChangeNotifier {
   // ── Sending ───────────────────────────────────────────────────────────────
 
   /// Sends a scan to the desktop POS.
-  void sendScan(String barcode, int qty) {
-    sendMessage({'type': 'SCAN', 'barcode': barcode, 'qty': qty});
+  void sendScan(String barcode, int qty, {String? batchNo}) {
+    final payload = <String, dynamic>{'type': 'SCAN', 'barcode': barcode, 'qty': qty};
+    if (batchNo != null && batchNo.trim().isNotEmpty) payload['batchNo'] = batchNo.trim();
+    sendMessage(payload);
   }
 
   /// Sends a remove-item request.

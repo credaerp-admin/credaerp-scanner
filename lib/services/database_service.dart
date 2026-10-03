@@ -14,7 +14,7 @@ class DatabaseService {
 
   static Database? _db;
 
-  static const int _dbVersion = 1;
+  static const int _dbVersion = 2;
   static const String _dbName = 'pos_scanner.db';
 
   Future<Database> get db async {
@@ -44,6 +44,7 @@ class DatabaseService {
         tax_percent REAL NOT NULL DEFAULT 0.0,
         unit_code   TEXT DEFAULT '',
         category    TEXT DEFAULT '',
+        available_net_qty INTEGER NOT NULL DEFAULT 0,
         synced_at   TEXT NOT NULL
       )
     ''');
@@ -64,7 +65,9 @@ class DatabaseService {
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
-    // Future migrations go here
+    if (oldVersion < 2) {
+      await db.execute('ALTER TABLE cached_products ADD COLUMN available_net_qty INTEGER NOT NULL DEFAULT 0');
+    }
   }
 
   // ── Product Catalog ─────────────────────────────────────────────────────
@@ -182,6 +185,9 @@ class DatabaseService {
           'tax_percent': (p['taxPercent'] as num?)?.toDouble() ?? 0.0,
           'unit_code':   p['unitCode'] as String? ?? '',
           'category':    p['category'] as String? ?? '',
+          'available_net_qty': int.tryParse(
+                  (p['availableNetQty'] ?? p['currentStock'] ?? 0).toString()) ??
+              0,
           'synced_at':   now,
         },
         conflictAlgorithm: ConflictAlgorithm.replace,

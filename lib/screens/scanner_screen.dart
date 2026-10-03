@@ -199,18 +199,6 @@ class _ScannerScreenState extends State<ScannerScreen>
             ),
           ),
 
-          // ── Center hint text ───────────────────────────────────────────
-          const Center(
-            child: Padding(
-              padding: EdgeInsets.only(top: 260),
-              child: Text(
-                'Align barcode within the frame',
-                style: TextStyle(
-                    color: Colors.white70, fontSize: 14, letterSpacing: 0.4),
-              ),
-            ),
-          ),
-
           // ── Fast Scan Toast ──────────────────────────────────────────────
           if (scanProvider.lastScan != null)
             Positioned(

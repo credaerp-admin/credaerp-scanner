@@ -129,6 +129,7 @@ class ConnectionProvider extends ChangeNotifier {
                     double.tryParse(m['taxPercent']?.toString() ?? '0') ?? 0.0,
                 'unitCode': m['unitCode'] as String? ?? '',
                 'category': m['category'] as String? ?? '',
+                'availableNetQty': m['availableNetQty'] ?? m['currentStock'] ?? 0,
               })
           .where((p) => p['barcode'] != null)
           .toList();
