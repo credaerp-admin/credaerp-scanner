@@ -18,6 +18,7 @@ import 'screens/catalog_screen.dart';
 import 'screens/connection_screen.dart';
 import 'screens/dashboard_screen.dart';
 import 'screens/splash_screen.dart';
+import 'screens/business_chat_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -142,22 +143,42 @@ class _AppShellState extends State<_AppShell> {
   Widget build(BuildContext context) {
     final cartProvider = context.watch<CartProvider>();
     final connProvider = context.watch<ConnectionProvider>();
+    final assistantEnabled = connProvider.isConnected && connProvider.businessAssistantEnabled;
+    final navTabs = assistantEnabled ? <int>[0, 1, 2, 3, 4, 5] : <int>[0, 1, 2, 4, 5];
+    final displayedIndex = !assistantEnabled && _currentIndex == 3 ? 0 : _currentIndex;
+    final selectedNavIndex = navTabs.indexOf(displayedIndex);
 
     return Scaffold(
-      body: IndexedStack(
-        index: _currentIndex,
+      body: Stack(
         children: [
-          const DashboardScreen(),
-          const CatalogScreen(),
-          ScannerScreen(isActive: _currentIndex == 2),
-          const CartScreen(),
-          const ConnectionScreen(),
+          IndexedStack(
+            index: displayedIndex,
+            children: [
+              const DashboardScreen(),
+              const CatalogScreen(),
+              ScannerScreen(isActive: displayedIndex == 2),
+              const BusinessChatScreen(),
+              const CartScreen(),
+              const ConnectionScreen(),
+            ],
+          ),
+          if (assistantEnabled && _currentIndex != 3)
+            Positioned(
+              top: 8,
+              right: 12,
+              child: FloatingActionButton.small(
+                heroTag: 'mobile-assistant-fab',
+                tooltip: 'Business Assistant',
+                onPressed: () => setState(() => _currentIndex = 3),
+                child: const Icon(Icons.chat_bubble_outline),
+              ),
+            ),
         ],
       ),
       bottomNavigationBar: BottomNavigationBar(
         type: BottomNavigationBarType.fixed,
-        currentIndex: _currentIndex,
-        onTap: (i) => setState(() => _currentIndex = i),
+        currentIndex: selectedNavIndex >= 0 ? selectedNavIndex : 0,
+        onTap: (i) => setState(() => _currentIndex = navTabs[i]),
         items: [
           const BottomNavigationBarItem(
             icon: Icon(Icons.dashboard_outlined),
@@ -171,6 +192,11 @@ class _AppShellState extends State<_AppShell> {
             icon: Icon(Icons.qr_code_scanner),
             label: 'Scanner',
           ),
+          if (assistantEnabled)
+            const BottomNavigationBarItem(
+              icon: Icon(Icons.chat_bubble_outline),
+              label: 'Assistant',
+            ),
           BottomNavigationBarItem(
             icon: Badge(
               isLabelVisible: cartProvider.itemCount > 0,

@@ -16,6 +16,7 @@ enum WsMessageType {
   kicked,
   stockResult,
   dashboardResult,
+  chatResult,
   regulatoryWarning,
   unknown,
 }
@@ -54,6 +55,7 @@ class WsMessage {
         'KICKED'         => WsMessageType.kicked,
         'STOCK_RESULT'   => WsMessageType.stockResult,
         'DASHBOARD_RESULT' => WsMessageType.dashboardResult,
+        'CHAT_RESULT' => WsMessageType.chatResult,
         'REGULATORY_WARNING' => WsMessageType.regulatoryWarning,
         _                => WsMessageType.unknown,
       };

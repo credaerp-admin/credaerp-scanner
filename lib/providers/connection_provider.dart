@@ -17,6 +17,7 @@ class ConnectionProvider extends ChangeNotifier {
   StreamSubscription<WsMessage>? _msgSub;
   String? _lastError;
   bool _isSyncingPending = false;
+  bool _businessAssistantEnabled = false;
 
   static const String _prefHost = 'scanner_host';
   static const String _prefPort = 'scanner_port';
@@ -40,6 +41,7 @@ class ConnectionProvider extends ChangeNotifier {
   bool get isConnecting => _wsService.isConnecting;
   String? get lastError => _lastError;
   bool get isSyncingPending => _isSyncingPending;
+  bool get businessAssistantEnabled => _businessAssistantEnabled;
   WebSocketService get ws => _wsService;
 
   // ── Init ──────────────────────────────────────────────────────────────────
@@ -94,18 +96,32 @@ class ConnectionProvider extends ChangeNotifier {
 
   void disconnect() {
     _wsService.disconnect();
+    _businessAssistantEnabled = false;
     notifyListeners();
   }
 
   // ── Message Handling ──────────────────────────────────────────────────────
 
   void _onMessage(WsMessage msg) {
-    if (msg.type == WsMessageType.pairRejected) {
+    if (msg.type == WsMessageType.pairOk) {
+      _businessAssistantEnabled = msg.payload['businessAssistantEnabled'] == true;
+      notifyListeners();
+    } else if (msg.type == WsMessageType.pairRejected) {
       _lastError = msg.getString('reason') ?? 'Pairing rejected';
       notifyListeners();
     } else if (msg.type == WsMessageType.kicked) {
       _lastError = '🚫 ${msg.getString('reason') ?? 'Disconnected by operator'}';
       notifyListeners();
+    } else if (msg.type == WsMessageType.chatResult &&
+        msg.getString('intent') == 'premium_required') {
+      // The desktop is authoritative if a license changes while this device
+      // is already paired.
+      _businessAssistantEnabled = false;
+      notifyListeners();
+    } else if (msg.rawType == 'CATALOG_INVALIDATED') {
+      // Desktop item create/update/archive invalidates the previous mobile
+      // snapshot. Request a complete replacement so deleted items disappear.
+      _wsService.sendMessage({'type': 'REQUEST_CATALOG'});
     } else if (msg.type == WsMessageType.catalogSync) {
       // Save catalog items to local SQLite so offline search works
       _saveCatalog(msg);
@@ -115,7 +131,7 @@ class ConnectionProvider extends ChangeNotifier {
   Future<void> _saveCatalog(WsMessage msg) async {
     try {
       final items = msg.getList('items');
-      if (items == null || items.isEmpty) return;
+      if (items == null) return;
 
       final products = items
           .whereType<Map<String, dynamic>>()
@@ -142,6 +158,7 @@ class ConnectionProvider extends ChangeNotifier {
   }
 
   void _onWsStateChange() {
+    if (!_wsService.isConnected) _businessAssistantEnabled = false;
     if (_wsService.isConnected) {
       _syncPendingScans();
     }

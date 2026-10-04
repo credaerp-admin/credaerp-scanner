@@ -174,6 +174,10 @@ class DatabaseService {
   Future<void> bulkInsertProducts(List<Map<String, Object?>> products) async {
     final d = await db;
     final batch = d.batch();
+    // CATALOG_SYNC is a complete snapshot from the desktop POS. Delete the
+    // old snapshot first so archived/deleted desktop items cannot remain in
+    // the mobile catalog.
+    batch.delete('cached_products');
     final now = DateTime.now().toIso8601String();
     for (final p in products) {
       batch.insert(

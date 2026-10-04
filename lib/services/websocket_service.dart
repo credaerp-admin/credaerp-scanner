@@ -190,6 +190,10 @@ class WebSocketService extends ChangeNotifier {
     _sendRaw(payload);
   }
 
+  void sendChatQuery(String question, String requestId) {
+    sendMessage({'type': 'CHAT_QUERY', 'question': question, 'requestId': requestId});
+  }
+
   void _sendRaw(Map<String, dynamic> payload) {
     try {
       _socket?.add(jsonEncode(payload));
