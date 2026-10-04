@@ -144,7 +144,10 @@ class _AppShellState extends State<_AppShell> {
     final cartProvider = context.watch<CartProvider>();
     final connProvider = context.watch<ConnectionProvider>();
     final assistantEnabled = connProvider.isConnected && connProvider.businessAssistantEnabled;
-    final navTabs = assistantEnabled ? <int>[0, 1, 2, 3, 4, 5] : <int>[0, 1, 2, 4, 5];
+    // Assistant is a global utility action, not a primary workflow tab. Keep
+    // it in the app-bar layer so the bottom navigation remains focused on
+    // Dashboard, Catalog, Scanner, Cart, and Connect.
+    final navTabs = <int>[0, 1, 2, 4, 5];
     final displayedIndex = !assistantEnabled && _currentIndex == 3 ? 0 : _currentIndex;
     final selectedNavIndex = navTabs.indexOf(displayedIndex);
 
@@ -162,15 +165,19 @@ class _AppShellState extends State<_AppShell> {
               const ConnectionScreen(),
             ],
           ),
-          if (assistantEnabled && _currentIndex != 3)
+          if (assistantEnabled && displayedIndex == 0)
             Positioned(
-              top: 8,
-              right: 12,
+              right: 16,
+              bottom: 64,
               child: FloatingActionButton.small(
                 heroTag: 'mobile-assistant-fab',
-                tooltip: 'Business Assistant',
+                tooltip: 'Open Business Assistant',
+                backgroundColor: AppTheme.primaryDark,
+                foregroundColor: Colors.white,
+                elevation: 6,
+                shape: const CircleBorder(),
                 onPressed: () => setState(() => _currentIndex = 3),
-                child: const Icon(Icons.chat_bubble_outline),
+                child: const Icon(Icons.chat_bubble_rounded, size: 21),
               ),
             ),
         ],
@@ -192,11 +199,6 @@ class _AppShellState extends State<_AppShell> {
             icon: Icon(Icons.qr_code_scanner),
             label: 'Scanner',
           ),
-          if (assistantEnabled)
-            const BottomNavigationBarItem(
-              icon: Icon(Icons.chat_bubble_outline),
-              label: 'Assistant',
-            ),
           BottomNavigationBarItem(
             icon: Badge(
               isLabelVisible: cartProvider.itemCount > 0,
