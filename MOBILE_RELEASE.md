@@ -1,8 +1,8 @@
 # CredaERP mobile release process
 
-The scanner source repository remains private. The signed APK is published to the separate public repository `SAdhikari2/credaerp-mobile-releases`. The desktop QR code points to:
+The scanner source repository remains private. The signed APK is published to the separate public repository `credaerp-admin/credaerp-mobile-releases`. The desktop QR code points to:
 
-`https://github.com/SAdhikari2/credaerp-mobile-releases/releases/latest/download/credaerp-mobile.apk`
+`https://github.com/credaerp-admin/credaerp-mobile-releases/releases/latest/download/credaerp-mobile.apk`
 
 That URL must remain unchanged.
 
@@ -31,7 +31,7 @@ In GitHub repository settings, add these Actions secrets:
 - `ANDROID_KEY_PASSWORD`
 - `MOBILE_RELEASE_TOKEN`
 
-`MOBILE_RELEASE_TOKEN` must be a fine-grained GitHub token with **Contents: Read and write** access only to `SAdhikari2/credaerp-mobile-releases`. It is used only to publish the APK release to the public distribution repository.
+`MOBILE_RELEASE_TOKEN` must be a fine-grained GitHub token with **Contents: Read and write** access only to `credaerp-admin/credaerp-mobile-releases`. It is used only to publish the APK release to the public distribution repository.
 
 The workflow writes the keystore only inside the temporary GitHub Actions runner. The repository uses a release signing configuration and will refuse to build a release APK without `android/key.properties`.
 

@@ -1,6 +1,6 @@
 // lib/services/discovery_service.dart
-// UDP broadcast listener for auto-discovering the Arogya POS desktop on the LAN.
-// The desktop broadcasts "AROGYA_POS_DISCOVERY:<ip>:<port>:<pin>" every 5 seconds.
+// UDP broadcast listener for auto-discovering the CredaERP desktop on the LAN.
+// The desktop broadcasts the legacy-compatible discovery payload every 5 seconds.
 // This service listens and also sends a DISCOVER probe for immediate response.
 
 import 'dart:async';

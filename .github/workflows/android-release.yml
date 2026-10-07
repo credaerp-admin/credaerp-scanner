@@ -130,7 +130,7 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          repository: SAdhikari2/credaerp-mobile-releases
+          repository: credaerp-admin/credaerp-mobile-releases
           token: ${{ secrets.MOBILE_RELEASE_TOKEN }}
           tag_name: ${{ steps.release.outputs.tag }}
           name: CredaERP Mobile ${{ steps.release.outputs.version }}

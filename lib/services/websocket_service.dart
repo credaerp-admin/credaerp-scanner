@@ -1,5 +1,5 @@
 // lib/services/websocket_service.dart
-// WebSocket client for LAN communication with the Arogya POS desktop app.
+// WebSocket client for LAN communication with the CredaERP desktop app.
 // Handles connection, authentication (PIN), auto-reconnect, and message streaming.
 
 import 'dart:async';
