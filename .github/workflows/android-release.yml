@@ -133,6 +133,7 @@ jobs:
           repository: credaerp-admin/credaerp-mobile-releases
           token: ${{ secrets.MOBILE_RELEASE_TOKEN }}
           tag_name: ${{ steps.release.outputs.tag }}
+          target_commitish: main
           name: CredaERP Mobile ${{ steps.release.outputs.version }}
           generate_release_notes: false
           fail_on_unmatched_files: true
