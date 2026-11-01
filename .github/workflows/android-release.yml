@@ -12,7 +12,7 @@ on:
         type: string
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: mobile-release-${{ github.ref }}
@@ -134,7 +134,7 @@ jobs:
           token: ${{ secrets.MOBILE_RELEASE_TOKEN }}
           tag_name: ${{ steps.release.outputs.tag }}
           name: CredaERP Mobile ${{ steps.release.outputs.version }}
-          generate_release_notes: true
+          generate_release_notes: false
           fail_on_unmatched_files: true
           files: |
             dist/credaerp-mobile.apk
