@@ -51,9 +51,9 @@ class CredaERPScannerApp extends StatelessWidget {
         ChangeNotifierProvider(
           create: (_) => CartProvider(wsService: wsService),
         ),
-        // Scan result + offline queue
+        // Scan result handling
         ChangeNotifierProvider(
-          create: (_) => ScannerProvider(ws: wsService, db: dbService),
+          create: (_) => ScannerProvider(ws: wsService),
         ),
       ],
       child: MaterialApp(

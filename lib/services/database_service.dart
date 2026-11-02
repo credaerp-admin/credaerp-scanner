@@ -1,11 +1,10 @@
 // lib/services/database_service.dart
-// SQLite offline database for product cache and pending scan queue
+// SQLite database for the cached product catalog.
 
 import 'dart:async';
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart';
 import '../models/product.dart';
-import '../models/pending_scan.dart';
 
 class DatabaseService {
   static final DatabaseService _instance = DatabaseService._internal();
@@ -14,7 +13,7 @@ class DatabaseService {
 
   static Database? _db;
 
-  static const int _dbVersion = 2;
+  static const int _dbVersion = 3;
   static const String _dbName = 'pos_scanner.db';
 
   Future<Database> get db async {
@@ -49,24 +48,17 @@ class DatabaseService {
       )
     ''');
 
-    // Offline scan queue — scans made when disconnected
-    await db.execute('''
-      CREATE TABLE pending_scans (
-        id        INTEGER PRIMARY KEY AUTOINCREMENT,
-        barcode   TEXT NOT NULL,
-        qty       INTEGER NOT NULL DEFAULT 1,
-        timestamp TEXT NOT NULL,
-        synced    INTEGER NOT NULL DEFAULT 0
-      )
-    ''');
-
-    await db.execute(
-        'CREATE INDEX idx_pending_scans_synced ON pending_scans(synced)');
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
     if (oldVersion < 2) {
       await db.execute('ALTER TABLE cached_products ADD COLUMN available_net_qty INTEGER NOT NULL DEFAULT 0');
+    }
+    if (oldVersion < 3) {
+      // Preserve legacy records, but prevent disconnected scans from being
+      // replayed after the POS reconnects. New versions never create or use
+      // this table.
+      await db.execute('UPDATE pending_scans SET synced = 1');
     }
   }
 
@@ -123,49 +115,6 @@ class DatabaseService {
     final d = await db;
     final result =
         await d.rawQuery('SELECT COUNT(*) as cnt FROM cached_products');
-    return (result.first['cnt'] as int?) ?? 0;
-  }
-
-  // ── Pending Scan Queue ───────────────────────────────────────────────────
-
-  /// Enqueues a scan for later sync when connected.
-  Future<int> queueScan(String barcode, int qty) async {
-    final d = await db;
-    return d.insert('pending_scans', {
-      'barcode': barcode,
-      'qty': qty,
-      'timestamp': DateTime.now().toIso8601String(),
-      'synced': 0,
-    });
-  }
-
-  /// Returns all unsynced pending scans, oldest first.
-  Future<List<PendingScan>> getPendingScans() async {
-    final d = await db;
-    final rows = await d.query(
-      'pending_scans',
-      where: 'synced = 0',
-      orderBy: 'id ASC',
-    );
-    return rows.map(PendingScan.fromDb).toList();
-  }
-
-  /// Marks a scan as synced by its id.
-  Future<void> markScanSynced(int id) async {
-    final d = await db;
-    await d.update(
-      'pending_scans',
-      {'synced': 1},
-      where: 'id = ?',
-      whereArgs: [id],
-    );
-  }
-
-  /// Returns count of unsynced pending scans.
-  Future<int> getPendingScanCount() async {
-    final d = await db;
-    final result = await d.rawQuery(
-        'SELECT COUNT(*) as cnt FROM pending_scans WHERE synced = 0');
     return (result.first['cnt'] as int?) ?? 0;
   }
 

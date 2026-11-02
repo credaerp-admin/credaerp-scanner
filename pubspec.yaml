@@ -13,7 +13,7 @@ dependencies:
   # Camera barcode scanner (ML Kit on Android, Vision on iOS)
   mobile_scanner: ^6.0.2
 
-  # SQLite for offline product cache & pending scan queue
+  # SQLite for the offline product catalog cache
   sqflite: ^2.3.3+1
   path: ^1.9.0
 

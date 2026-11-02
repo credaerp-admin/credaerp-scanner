@@ -1,14 +1,13 @@
 // lib/providers/scanner_provider.dart
-// Manages scan results and the pending scan queue display.
+// Manages scan results from the paired desktop POS.
 
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../models/product.dart';
 import '../models/ws_message.dart';
-import '../services/database_service.dart';
 import '../services/websocket_service.dart';
 
-enum ScanResult { found, notFound, queued, none, shiftClosed, error }
+enum ScanResult { found, notFound, disconnected, none, shiftClosed, error }
 
 class LastScanInfo {
   final String barcode;
@@ -28,23 +27,16 @@ class LastScanInfo {
 
 class ScannerProvider extends ChangeNotifier {
   final WebSocketService _ws;
-  final DatabaseService _db;
-
   LastScanInfo? _lastScan;
-  int _pendingScanCount = 0;
   bool _isProcessing = false;
 
   StreamSubscription<WsMessage>? _msgSub;
 
-  ScannerProvider({required WebSocketService ws, required DatabaseService db})
-      : _ws = ws,
-        _db = db {
+  ScannerProvider({required WebSocketService ws}) : _ws = ws {
     _msgSub = _ws.messageStream.listen(_onMessage);
-    _loadPendingCount();
   }
 
   LastScanInfo? get lastScan => _lastScan;
-  int get pendingScanCount => _pendingScanCount;
   bool get isProcessing => _isProcessing;
 
   // ── Scan Entry Point ─────────────────────────────────────────────────────
@@ -56,26 +48,25 @@ class ScannerProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      if (_ws.isConnected) {
-        // Online: send to desktop immediately
-        _ws.sendScan(barcode, qty, batchNo: batchNo);
-        // Result will arrive via ITEM_FOUND / ITEM_NOT_FOUND message
-      } else {
-        // Offline: look up locally and queue
-        final product = await _db.getProductByBarcode(barcode);
-        await _db.queueScan(barcode, qty);
-        _pendingScanCount = await _db.getPendingScanCount();
-
+      if (!_ws.isConnected) {
         _lastScan = LastScanInfo(
           barcode: barcode,
-          product: product,
-          result: ScanResult.queued,
+          result: ScanResult.disconnected,
           qty: qty,
+          errorMessage:
+              'Desktop POS is not connected. Connect to the POS before scanning.',
         );
         notifyListeners();
+        _scheduleClear();
+        return;
       }
+
+      // Scans are accepted only while the desktop POS is connected.
+      _ws.sendScan(barcode, qty, batchNo: batchNo);
+      // Result will arrive via ITEM_FOUND / ITEM_NOT_FOUND message.
     } finally {
       _isProcessing = false;
+      notifyListeners();
     }
   }
 
@@ -136,13 +127,6 @@ class ScannerProvider extends ChangeNotifier {
     _lastScan = null;
     notifyListeners();
   }
-
-  Future<void> _loadPendingCount() async {
-    _pendingScanCount = await _db.getPendingScanCount();
-    notifyListeners();
-  }
-
-  Future<void> refreshPendingCount() => _loadPendingCount();
 
   @override
   void dispose() {

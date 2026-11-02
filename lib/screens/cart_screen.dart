@@ -14,7 +14,6 @@ import '../app_theme.dart';
 import '../models/cart_item.dart';
 import '../providers/cart_provider.dart';
 import '../providers/connection_provider.dart';
-import '../providers/scanner_provider.dart';
 
 class CartScreen extends StatefulWidget {
   const CartScreen({super.key});
@@ -278,7 +277,6 @@ class _CartScreenState extends State<CartScreen> {
   Widget build(BuildContext context) {
     final cartProvider = context.watch<CartProvider>();
     final connProvider = context.watch<ConnectionProvider>();
-    final scanProvider = context.watch<ScannerProvider>();
     final items = cartProvider.items;
 
     return Scaffold(
@@ -296,28 +294,6 @@ class _CartScreenState extends State<CartScreen> {
       ),
       body: Column(
         children: [
-          // Pending scans banner
-          if (scanProvider.pendingScanCount > 0)
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
-              color: AppTheme.warning.withValues(alpha: 0.15),
-              child: Row(
-                children: [
-                  const Icon(Icons.cloud_queue,
-                      color: AppTheme.warning, size: 18),
-                  const SizedBox(width: 8),
-                  Text(
-                    '${scanProvider.pendingScanCount} scans queued offline — will sync on reconnect',
-                    style: const TextStyle(
-                        fontSize: 13,
-                        color: AppTheme.warning,
-                        fontWeight: FontWeight.w600),
-                  ),
-                ],
-              ),
-            ),
-
           // Cart items list
           Expanded(
             child: items.isEmpty

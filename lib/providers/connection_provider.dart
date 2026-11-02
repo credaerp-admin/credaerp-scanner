@@ -1,5 +1,5 @@
 // lib/providers/connection_provider.dart
-// Manages WebSocket connection state, reconnects, and pending scan sync.
+// Manages WebSocket connection state and reconnects.
 
 import 'dart:async';
 import 'dart:io';
@@ -16,7 +16,6 @@ class ConnectionProvider extends ChangeNotifier {
 
   StreamSubscription<WsMessage>? _msgSub;
   String? _lastError;
-  bool _isSyncingPending = false;
   bool _businessAssistantEnabled = false;
 
   static const String _prefHost = 'scanner_host';
@@ -40,7 +39,6 @@ class ConnectionProvider extends ChangeNotifier {
   bool get isConnected => _wsService.isConnected;
   bool get isConnecting => _wsService.isConnecting;
   String? get lastError => _lastError;
-  bool get isSyncingPending => _isSyncingPending;
   bool get businessAssistantEnabled => _businessAssistantEnabled;
   WebSocketService get ws => _wsService;
 
@@ -159,44 +157,8 @@ class ConnectionProvider extends ChangeNotifier {
 
   void _onWsStateChange() {
     if (!_wsService.isConnected) _businessAssistantEnabled = false;
-    if (_wsService.isConnected) {
-      _syncPendingScans();
-    }
     notifyListeners();
   }
-
-  // ── Pending Scan Sync ────────────────────────────────────────────────────
-
-  /// When reconnected, flush the pending scan queue to the desktop.
-  Future<void> _syncPendingScans() async {
-    if (_isSyncingPending) return;
-    _isSyncingPending = true;
-    notifyListeners();
-
-    try {
-      final pending = await _dbService.getPendingScans();
-      if (pending.isEmpty) return;
-
-      debugPrint('[ConnectionProvider] Syncing ${pending.length} pending scans');
-
-      for (final scan in pending) {
-        if (!_wsService.isConnected) break;
-        _wsService.sendScan(scan.barcode, scan.qty);
-        // Small delay between scans to avoid overwhelming the server
-        await Future.delayed(const Duration(milliseconds: 200));
-        await _dbService.markScanSynced(scan.id!);
-      }
-
-      debugPrint('[ConnectionProvider] Pending scans synced');
-    } catch (e) {
-      debugPrint('[ConnectionProvider] Error syncing pending scans: $e');
-    } finally {
-      _isSyncingPending = false;
-      notifyListeners();
-    }
-  }
-
-  Future<int> getPendingScanCount() => _dbService.getPendingScanCount();
 
   @override
   void dispose() {

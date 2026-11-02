@@ -1,6 +1,6 @@
 # CredaERP POS Scanner
 
-Mobile scanner companion for CredaERP POS. Scan product barcodes and send them to the POS billing screen over the local network, with an offline product cache and pending scan queue.
+Mobile scanner companion for CredaERP POS. Scan product barcodes and send them to the POS billing screen over the local network. Scans are rejected immediately when the desktop POS is not connected.
 
 ## Requirements
 

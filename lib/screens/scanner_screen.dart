@@ -1,5 +1,5 @@
 // lib/screens/scanner_screen.dart
-// Hero screen: full-screen camera barcode scanner with offline fallback.
+// Hero screen: full-screen camera barcode scanner for the paired POS.
 
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -165,24 +165,6 @@ class _ScannerScreenState extends State<ScannerScreen>
                     isConnecting: connProvider.isConnecting,
                   ),
                   const Spacer(),
-                  // Pending scans badge
-                  if (scanProvider.pendingScanCount > 0)
-                    Container(
-                      margin: const EdgeInsets.only(right: 8),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 5),
-                      decoration: BoxDecoration(
-                        color: AppTheme.warning.withValues(alpha: 0.9),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(
-                        '${scanProvider.pendingScanCount} queued',
-                        style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold),
-                      ),
-                    ),
                   // Torch toggle
                   IconButton(
                     icon: Icon(
@@ -267,8 +249,8 @@ class _ScanToast extends StatelessWidget {
   Widget build(BuildContext context) {
     final isFound = lastScan.result == ScanResult.found;
     final isNotFound = lastScan.result == ScanResult.notFound;
+    final isDisconnected = lastScan.result == ScanResult.disconnected;
     final isShiftClosed = lastScan.result == ScanResult.shiftClosed;
-    final isQueued = lastScan.result == ScanResult.queued;
     final isError = lastScan.result == ScanResult.error;
 
     return Container(
@@ -285,10 +267,8 @@ class _ScanToast extends StatelessWidget {
           else if (isNotFound)
             const Icon(Icons.warning_amber_rounded,
                 color: AppTheme.warning, size: 28)
-          else if (isShiftClosed || isError)
-            const Icon(Icons.error_outline, color: AppTheme.error, size: 28)
-          else if (isQueued)
-            const Icon(Icons.cloud_queue, color: AppTheme.warning, size: 28),
+          else if (isDisconnected || isShiftClosed || isError)
+            const Icon(Icons.error_outline, color: AppTheme.error, size: 28),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -322,17 +302,18 @@ class _ScanToast extends StatelessWidget {
                   const Text('Please open a shift',
                       style:
                           TextStyle(color: AppTheme.textMuted, fontSize: 12)),
+                ] else if (isDisconnected) ...[
+                  const Text('Scan Rejected',
+                      style: TextStyle(
+                          fontWeight: FontWeight.bold, color: AppTheme.error)),
+                  Text(lastScan.errorMessage ?? 'Desktop POS is not connected',
+                      style: const TextStyle(
+                          color: AppTheme.textMuted, fontSize: 12)),
                 ] else if (isError) ...[
                   const Text('Action Blocked',
                       style: TextStyle(
                           fontWeight: FontWeight.bold, color: AppTheme.error)),
                   Text(lastScan.errorMessage ?? 'Unknown Error',
-                      style: const TextStyle(
-                          color: AppTheme.textMuted, fontSize: 12)),
-                ] else if (isQueued) ...[
-                  const Text('Queued Offline',
-                      style: TextStyle(fontWeight: FontWeight.bold)),
-                  Text(lastScan.barcode,
                       style: const TextStyle(
                           color: AppTheme.textMuted, fontSize: 12)),
                 ],
