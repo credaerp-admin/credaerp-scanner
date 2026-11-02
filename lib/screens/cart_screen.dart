@@ -181,6 +181,12 @@ class _CartScreenState extends State<CartScreen> {
                             throw StateError(
                                 'No application can share PDF files');
                           }
+                          _showWhatsAppFallbackHint(messenger);
+                        } else {
+                          // Android confirms that WhatsApp opened, not that
+                          // the recipient is registered. Keep the fallback
+                          // guidance visible without blocking the share flow.
+                          _showWhatsAppFallbackHint(messenger, opened: true);
                         }
                       } catch (e) {
                         debugPrint('Invoice share failed: $e');
@@ -271,6 +277,20 @@ class _CartScreenState extends State<CartScreen> {
     } on MissingPluginException {
       return false;
     }
+  }
+
+  void _showWhatsAppFallbackHint(ScaffoldMessengerState messenger,
+      {bool opened = false}) {
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        duration: const Duration(seconds: 6),
+        behavior: SnackBarBehavior.floating,
+        content: Text(opened
+            ? 'WhatsApp opened. If this number is not registered, share the PDF using another app.'
+            : 'WhatsApp could not be confirmed. Use the share sheet to choose another app or channel.'),
+      ),
+    );
   }
 
   @override
