@@ -19,6 +19,9 @@ import 'screens/connection_screen.dart';
 import 'screens/dashboard_screen.dart';
 import 'screens/splash_screen.dart';
 import 'screens/business_chat_screen.dart';
+import 'providers/advance_order_provider.dart';
+import 'providers/update_provider.dart';
+import 'widgets/update_dialogs.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -55,6 +58,14 @@ class CredaERPScannerApp extends StatelessWidget {
         ChangeNotifierProvider(
           create: (_) => ScannerProvider(ws: wsService),
         ),
+        // Advance order builder
+        ChangeNotifierProvider(
+          create: (_) => AdvanceOrderProvider(),
+        ),
+        // In-App OTA Updater
+        ChangeNotifierProvider(
+          create: (_) => UpdateProvider(),
+        ),
       ],
       child: MaterialApp(
         title: 'CredaERP Scanner',
@@ -90,7 +101,20 @@ class _AppShellState extends State<_AppShell> {
           _showRegulatoryWarning(msg.payload);
         }
       });
+
+      // Check for app updates in the background on startup
+      final updateProvider = context.read<UpdateProvider>();
+      updateProvider.addListener(_onUpdateStateChanged);
+      updateProvider.checkForUpdates();
     });
+  }
+
+  void _onUpdateStateChanged() {
+    if (!mounted) return;
+    final update = context.read<UpdateProvider>();
+    if (update.status == UpdateStatus.available && !update.dismissedPrompt) {
+      UpdatePromptSheet.show(context);
+    }
   }
 
   void _showRegulatoryWarning(Map<String, dynamic> payload) {
@@ -136,6 +160,9 @@ class _AppShellState extends State<_AppShell> {
   @override
   void dispose() {
     _wsSub?.cancel();
+    try {
+      context.read<UpdateProvider>().removeListener(_onUpdateStateChanged);
+    } catch (_) {}
     super.dispose();
   }
 
@@ -157,11 +184,17 @@ class _AppShellState extends State<_AppShell> {
           IndexedStack(
             index: displayedIndex,
             children: [
-              const DashboardScreen(),
-              const CatalogScreen(),
+              DashboardScreen(
+                onNavigateTab: (idx) => setState(() => _currentIndex = idx),
+              ),
+              CatalogScreen(
+                onNavigateTab: (idx) => setState(() => _currentIndex = idx),
+              ),
               ScannerScreen(isActive: displayedIndex == 2),
               const BusinessChatScreen(),
-              const CartScreen(),
+              CartScreen(
+                onNavigateTab: (idx) => setState(() => _currentIndex = idx),
+              ),
               const ConnectionScreen(),
             ],
           ),
@@ -180,6 +213,19 @@ class _AppShellState extends State<_AppShell> {
                 child: const Icon(Icons.chat_bubble_rounded, size: 21),
               ),
             ),
+          // ── Global Floating In-App Update Overlays ──
+          const Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                UpdateProgressPill(),
+                UpdateReadyBanner(),
+              ],
+            ),
+          ),
         ],
       ),
       bottomNavigationBar: BottomNavigationBar(

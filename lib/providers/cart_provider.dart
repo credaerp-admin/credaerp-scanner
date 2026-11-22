@@ -20,11 +20,17 @@ class CartProvider extends ChangeNotifier {
   String? _lastCustomerName;
   String? _lastCustomerPhone;
   String? _lastWhatsappMessage;
+  String? _lastAdvanceOrderNo;
+  double? _lastAdvanceAmountPaid;
+  double? _lastBalanceDue;
   String? get lastReceiptText => _lastReceiptText;
   String? get lastPdfBase64 => _lastPdfBase64;
   String? get lastCustomerName => _lastCustomerName;
   String? get lastCustomerPhone => _lastCustomerPhone;
   String? get lastWhatsappMessage => _lastWhatsappMessage;
+  String? get lastAdvanceOrderNo => _lastAdvanceOrderNo;
+  double? get lastAdvanceAmountPaid => _lastAdvanceAmountPaid;
+  double? get lastBalanceDue => _lastBalanceDue;
 
   CartProvider({required WebSocketService wsService}) : _wsService = wsService {
     _msgSub = _wsService.messageStream.listen(_onMessage);
@@ -34,6 +40,15 @@ class CartProvider extends ChangeNotifier {
   double get grandTotal => _grandTotal;
   int get itemCount => _items.fold(0, (sum, i) => sum + i.quantity);
   String? get lastInvoiceNo => _lastInvoiceNo;
+
+  /// Returns total units of a barcode in the current live POS bill.
+  int getItemQuantity(String barcode) {
+    if (barcode.isEmpty) return 0;
+    for (final item in _items) {
+      if (item.barcode == barcode) return item.quantity;
+    }
+    return 0;
+  }
 
   String? _lastError;
   String? get lastError => _lastError;
@@ -53,6 +68,18 @@ class CartProvider extends ChangeNotifier {
         _items = [];
         _grandTotal = 0.0;
         _lastInvoiceNo = msg.getString('invoiceNo');
+        _lastReceiptText = msg.getString('receiptText');
+        _lastPdfBase64 = msg.getString('pdfBase64');
+        _lastCustomerName = msg.getString('customerName');
+        _lastCustomerPhone = msg.getString('customerPhone');
+        _lastWhatsappMessage = msg.getString('whatsappMessage');
+        notifyListeners();
+      case WsMessageType.advanceOrderCreated:
+        _items = [];
+        _grandTotal = 0.0;
+        _lastAdvanceOrderNo = msg.getString('orderNo');
+        _lastAdvanceAmountPaid = msg.getDouble('advanceAmountPaid');
+        _lastBalanceDue = msg.getDouble('balanceDue');
         _lastReceiptText = msg.getString('receiptText');
         _lastPdfBase64 = msg.getString('pdfBase64');
         _lastCustomerName = msg.getString('customerName');
@@ -201,6 +228,18 @@ class CartProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  void clearLastAdvanceOrder() {
+    _lastAdvanceOrderNo = null;
+    _lastAdvanceAmountPaid = null;
+    _lastBalanceDue = null;
+    _lastReceiptText = null;
+    _lastPdfBase64 = null;
+    _lastCustomerName = null;
+    _lastCustomerPhone = null;
+    _lastWhatsappMessage = null;
+    notifyListeners();
+  }
+
   /// Confirms that the mobile user has seen the generated bill. The desktop
   /// uses this acknowledgement to close its remote-checkout confirmation.
   void acknowledgeBill(String invoiceNo) {
@@ -225,12 +264,39 @@ class CartProvider extends ChangeNotifier {
       {String? customerPhone,
       String? customerName,
       String? doctorName,
-      double? discountAmount}) {
+      double? discountAmount,
+      String? creditNoteNo}) {
     _wsService.sendCheckout(paymentMode,
         customerPhone: customerPhone,
         customerName: customerName,
         doctorName: doctorName,
-        discountAmount: discountAmount);
+        discountAmount: discountAmount,
+        creditNoteNo: creditNoteNo);
+  }
+
+  /// Sends an advance order creation request to desktop backend.
+  void sendCreateAdvanceOrder({
+    required String customerPhone,
+    required String customerName,
+    String? doctorName,
+    String? prescriptionNo,
+    String? expectedDate,
+    double advancePaid = 0.0,
+    String paymentMode = 'CASH',
+    String? notes,
+    List<Map<String, dynamic>>? items,
+  }) {
+    _wsService.sendCreateAdvanceOrder(
+      customerPhone: customerPhone,
+      customerName: customerName,
+      doctorName: doctorName,
+      prescriptionNo: prescriptionNo,
+      requiredByDate: expectedDate,
+      advanceAmountPaid: advancePaid,
+      paymentMode: paymentMode,
+      notes: notes,
+      items: items,
+    );
   }
 
   @override

@@ -151,9 +151,10 @@ class WebSocketService extends ChangeNotifier {
   // ── Sending ───────────────────────────────────────────────────────────────
 
   /// Sends a scan to the desktop POS.
-  void sendScan(String barcode, int qty, {String? batchNo}) {
+  void sendScan(String barcode, int qty, {String? batchNo, int looseQty = 0}) {
     final payload = <String, dynamic>{'type': 'SCAN', 'barcode': barcode, 'qty': qty};
     if (batchNo != null && batchNo.trim().isNotEmpty) payload['batchNo'] = batchNo.trim();
+    if (looseQty > 0) payload['looseQty'] = looseQty;
     sendMessage(payload);
   }
 
@@ -172,12 +173,59 @@ class WebSocketService extends ChangeNotifier {
   }
 
   /// Sends a checkout request.
-  void sendCheckout(String paymentMode, {String? customerPhone, String? customerName, String? doctorName, double? discountAmount}) {
+  void sendCheckout(String paymentMode, {
+    String? customerPhone,
+    String? customerName,
+    String? doctorName,
+    double? discountAmount,
+    String? creditNoteNo,
+  }) {
     final payload = <String, dynamic>{'type': 'CHECKOUT', 'paymentMode': paymentMode};
     if (customerPhone != null && customerPhone.isNotEmpty) payload['customerPhone'] = customerPhone;
     if (customerName != null && customerName.isNotEmpty) payload['customerName'] = customerName;
     if (doctorName != null && doctorName.isNotEmpty) payload['doctorName'] = doctorName;
     if (discountAmount != null && discountAmount > 0) payload['discountAmount'] = discountAmount;
+    if (creditNoteNo != null && creditNoteNo.isNotEmpty) payload['creditNoteNo'] = creditNoteNo;
+    sendMessage(payload);
+  }
+
+  /// Sends a request to lookup/validate a Credit Note.
+  void sendLookupCreditNote(String creditNoteNo) {
+    sendMessage({'type': 'LOOKUP_CREDIT_NOTE', 'creditNoteNo': creditNoteNo});
+  }
+
+  /// Sends a request to fetch report data for a given type and date range.
+  void sendReportQuery(String reportType, {String? startDate, String? endDate}) {
+    final payload = <String, dynamic>{'type': 'REPORT_QUERY', 'reportType': reportType};
+    if (startDate != null && startDate.isNotEmpty) payload['startDate'] = startDate;
+    if (endDate != null && endDate.isNotEmpty) payload['endDate'] = endDate;
+    sendMessage(payload);
+  }
+
+  /// Sends a request to create an Advance Order / Advance Invoice.
+  void sendCreateAdvanceOrder({
+    required String customerName,
+    required String customerPhone,
+    String? doctorName,
+    String? prescriptionNo,
+    String? requiredByDate,
+    double? advanceAmountPaid,
+    String? paymentMode,
+    String? notes,
+    List<Map<String, dynamic>>? items,
+  }) {
+    final payload = <String, dynamic>{
+      'type': 'CREATE_ADVANCE_ORDER',
+      'customerName': customerName,
+      'customerPhone': customerPhone,
+      'paymentMode': paymentMode ?? 'Cash',
+    };
+    if (doctorName != null && doctorName.isNotEmpty) payload['doctorName'] = doctorName;
+    if (prescriptionNo != null && prescriptionNo.isNotEmpty) payload['prescriptionNo'] = prescriptionNo;
+    if (requiredByDate != null && requiredByDate.isNotEmpty) payload['requiredByDate'] = requiredByDate;
+    if (advanceAmountPaid != null && advanceAmountPaid > 0) payload['advanceAmountPaid'] = advanceAmountPaid;
+    if (notes != null && notes.isNotEmpty) payload['notes'] = notes;
+    if (items != null && items.isNotEmpty) payload['items'] = items;
     sendMessage(payload);
   }
 

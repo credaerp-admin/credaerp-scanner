@@ -5,9 +5,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter/services.dart';
 import '../app_theme.dart';
 import '../providers/connection_provider.dart';
+import '../providers/update_provider.dart';
 import '../services/discovery_service.dart';
+import '../widgets/update_dialogs.dart';
 import 'qr_pair_screen.dart';
 
 class ConnectionScreen extends StatefulWidget {
@@ -29,6 +32,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
   // ignore: unused_field
   String? _discoveredIp;
   String? _statusMsg;
+  String _preferredWhatsApp = 'auto';
 
   @override
   void initState() {
@@ -38,9 +42,12 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
 
   Future<void> _loadSaved() async {
     final prefs = await SharedPreferences.getInstance();
-    _ipCtrl.text = prefs.getString('scanner_host') ?? '';
-    _portCtrl.text = (prefs.getInt('scanner_port') ?? 9090).toString();
-    _pinCtrl.text = prefs.getString('scanner_pin') ?? '';
+    setState(() {
+      _ipCtrl.text = prefs.getString('scanner_host') ?? '';
+      _portCtrl.text = (prefs.getInt('scanner_port') ?? 9090).toString();
+      _pinCtrl.text = prefs.getString('scanner_pin') ?? '';
+      _preferredWhatsApp = prefs.getString('preferred_whatsapp_pkg') ?? 'auto';
+    });
   }
 
   Future<void> _scanQr() async {
@@ -112,15 +119,18 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
   // ── Connection ────────────────────────────────────────────────────────────
 
   Future<void> _connect() async {
-    if (!_formKey.currentState!.validate()) return;
+    final host = _ipCtrl.text.trim();
+    final pin = _pinCtrl.text.trim();
+    if (host.isEmpty || pin.isEmpty) return;
+
     final provider = context.read<ConnectionProvider>();
     final prefs = await SharedPreferences.getInstance();
     final deviceId = prefs.getString('scanner_device_id') ?? 'flutter-device';
 
     await provider.connect(
-      host: _ipCtrl.text.trim(),
+      host: host,
       port: int.tryParse(_portCtrl.text.trim()) ?? 9090,
-      pin: _pinCtrl.text.trim(),
+      pin: pin,
       deviceId: deviceId,
     );
   }
@@ -300,90 +310,101 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
                   ),
                 ),
               ),
-              const SizedBox(height: 16),
-
-              const Row(children: [
-                Expanded(child: Divider()),
-                Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 12),
-                  child: Text('OR enter manually',
-                      style:
-                          TextStyle(color: AppTheme.textMuted, fontSize: 12)),
+              if (connProvider.lastError != null) ...[
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppTheme.error.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                        color: AppTheme.error.withValues(alpha: 0.3)),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.error_outline,
+                          color: AppTheme.error, size: 20),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          connProvider.lastError!,
+                          style: const TextStyle(
+                              color: AppTheme.error, fontSize: 13),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                Expanded(child: Divider()),
-              ]),
-              const SizedBox(height: 16),
+              ],
 
-              // Manual entry form
+              const SizedBox(height: 16),
+              // WhatsApp Bill Sharing Preference Section
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(16),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('🖥️ Manual Connection',
-                          style: TextStyle(
-                              fontWeight: FontWeight.bold, fontSize: 15)),
-                      const SizedBox(height: 16),
-                      TextFormField(
-                        controller: _ipCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Desktop IP Address',
-                          hintText: '192.168.1.100',
-                          prefixIcon: Icon(Icons.computer),
-                        ),
-                        keyboardType: TextInputType.number,
-                        validator: (v) => (v == null || v.isEmpty)
-                            ? 'Enter IP address'
-                            : null,
+                      const Row(
+                        children: [
+                          Icon(Icons.share, color: Color(0xFF25D366)),
+                          SizedBox(width: 8),
+                          Expanded(
+                            child: Text('WhatsApp Bill Sharing',
+                                style: TextStyle(
+                                    fontWeight: FontWeight.bold, fontSize: 15)),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      const Text(
+                        'Choose which WhatsApp app should be targeted when sharing invoice PDFs with customers:',
+                        style: TextStyle(
+                            color: AppTheme.textMuted, fontSize: 13),
                       ),
                       const SizedBox(height: 12),
-                      TextFormField(
-                        controller: _portCtrl,
+                      DropdownButtonFormField<String>(
+                        initialValue: _preferredWhatsApp,
+                        isExpanded: true,
                         decoration: const InputDecoration(
-                          labelText: 'Port',
-                          hintText: '9090',
-                          prefixIcon: Icon(Icons.settings_ethernet),
+                          labelText: 'Preferred App for Billing',
+                          prefixIcon: Icon(Icons.send_to_mobile),
+                          isDense: true,
+                          contentPadding: EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 12),
                         ),
-                        keyboardType: TextInputType.number,
-                      ),
-                      const SizedBox(height: 12),
-                      TextFormField(
-                        controller: _pinCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Pairing PIN (shown on desktop)',
-                          hintText: '123456',
-                          prefixIcon: Icon(Icons.pin),
-                        ),
-                        keyboardType: TextInputType.number,
-                        maxLength: 6,
-                        validator: (v) => (v == null || v.length < 6)
-                            ? 'Enter 6-digit PIN'
-                            : null,
-                      ),
-                      if (connProvider.lastError != null) ...[
-                        const SizedBox(height: 8),
-                        Text(
-                          '⚠️ ${connProvider.lastError}',
-                          style: const TextStyle(
-                              color: AppTheme.error, fontSize: 13),
-                        ),
-                      ],
-                      const SizedBox(height: 12),
-                      SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton.icon(
-                          onPressed: isConnecting ? null : _connect,
-                          icon: isConnecting
-                              ? const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(
-                                      strokeWidth: 2, color: Colors.white),
-                                )
-                              : const Icon(Icons.link),
-                          label: Text(isConnecting ? 'Connecting…' : 'Connect'),
-                        ),
+                        items: const [
+                          DropdownMenuItem(
+                            value: 'auto',
+                            child: Text(
+                              'Auto-Detect (Smart)',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          DropdownMenuItem(
+                            value: 'com.whatsapp.w4b',
+                            child: Text(
+                              'WhatsApp Business (Store)',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          DropdownMenuItem(
+                            value: 'com.whatsapp',
+                            child: Text(
+                              'Regular WhatsApp',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                        onChanged: (val) async {
+                          if (val != null) {
+                            setState(() => _preferredWhatsApp = val);
+                            final prefs =
+                                await SharedPreferences.getInstance();
+                            await prefs.setString(
+                                'preferred_whatsapp_pkg', val);
+                          }
+                        },
                       ),
                     ],
                   ),
@@ -411,12 +432,163 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
                     Text(
                       '1. Open CredaERP on the desktop computer\n'
                       '2. Tap the 📱 scanner icon in the POS billing header\n'
-                      '3. Note the PIN and IP shown in the pairing dialog\n'
+                      '3. Tap "Scan QR Code" above and scan the QR code\n'
                       '4. Both devices must be on the same Wi-Fi network',
                       style: TextStyle(fontSize: 13, color: AppTheme.textMuted),
                     ),
                   ],
                 ),
+              ),
+
+              const SizedBox(height: 16),
+              // ── App Version & In-App OTA Update ──
+              Consumer<UpdateProvider>(
+                builder: (context, update, _) {
+                  final isChecking = update.status == UpdateStatus.checking;
+                  final hasUpdate = update.status == UpdateStatus.available;
+
+                  return Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: hasUpdate ? const Color(0xFF86EFAC) : const Color(0xFFE2E8F0),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: hasUpdate
+                                ? const Color(0xFFDCFCE7)
+                                : const Color(0xFFF1F5F9),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Icon(
+                            hasUpdate ? Icons.system_update_rounded : Icons.info_outline_rounded,
+                            color: hasUpdate ? const Color(0xFF15803D) : AppTheme.textMuted,
+                            size: 20,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      'CredaERP Mobile v${update.currentVersion}',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 13,
+                                        color: AppTheme.textMain,
+                                      ),
+                                      overflow: TextOverflow.ellipsis,
+                                      maxLines: 1,
+                                    ),
+                                  ),
+                                  if (hasUpdate) ...[
+                                    const SizedBox(width: 6),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFDCFCE7),
+                                        borderRadius: BorderRadius.circular(4),
+                                      ),
+                                      child: const Text(
+                                        'New',
+                                        style: TextStyle(
+                                          fontSize: 9.5,
+                                          fontWeight: FontWeight.bold,
+                                          color: Color(0xFF15803D),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                hasUpdate
+                                    ? 'v${update.latestRelease?.versionName} is ready'
+                                    : 'GitHub OTA Self-Updater',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: hasUpdate ? const Color(0xFF15803D) : AppTheme.textMuted,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                                maxLines: 1,
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        OutlinedButton(
+                          onPressed: isChecking
+                              ? null
+                              : () async {
+                                  HapticFeedback.lightImpact();
+                                  if (hasUpdate) {
+                                    UpdatePromptSheet.show(context);
+                                  } else {
+                                    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text('Checking GitHub for updates...'),
+                                        duration: Duration(seconds: 1),
+                                        behavior: SnackBarBehavior.floating,
+                                      ),
+                                    );
+                                    await update.checkForUpdates(userInitiated: true);
+                                    if (!context.mounted) return;
+                                    if (update.status == UpdateStatus.available) {
+                                      UpdatePromptSheet.show(context);
+                                    } else if (update.status == UpdateStatus.upToDate) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(
+                                          content: Text('CredaERP is up to date (v${update.currentVersion})'),
+                                          behavior: SnackBarBehavior.floating,
+                                        ),
+                                      );
+                                    } else if (update.status == UpdateStatus.error) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(
+                                          content: Text('Update check: ${update.errorMessage ?? "Could not connect to GitHub"}'),
+                                          behavior: SnackBarBehavior.floating,
+                                        ),
+                                      );
+                                    }
+                                  }
+                                },
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: hasUpdate ? const Color(0xFF15803D) : AppTheme.primary,
+                            side: BorderSide(
+                              color: hasUpdate ? const Color(0xFF15803D) : AppTheme.primary,
+                            ),
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            minimumSize: const Size(0, 32),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                          ),
+                          child: isChecking
+                              ? const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                )
+                              : Text(
+                                  hasUpdate ? 'Update' : 'Check',
+                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                                ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
               ),
             ],
           ),

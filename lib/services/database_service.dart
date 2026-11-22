@@ -13,7 +13,7 @@ class DatabaseService {
 
   static Database? _db;
 
-  static const int _dbVersion = 3;
+  static const int _dbVersion = 4;
   static const String _dbName = 'pos_scanner.db';
 
   Future<Database> get db async {
@@ -37,14 +37,17 @@ class DatabaseService {
     // Cached product catalog from desktop
     await db.execute('''
       CREATE TABLE cached_products (
-        barcode     TEXT PRIMARY KEY,
-        name        TEXT NOT NULL,
-        mrp         REAL NOT NULL DEFAULT 0.0,
-        tax_percent REAL NOT NULL DEFAULT 0.0,
-        unit_code   TEXT DEFAULT '',
-        category    TEXT DEFAULT '',
+        barcode           TEXT PRIMARY KEY,
+        name              TEXT NOT NULL,
+        mrp               REAL NOT NULL DEFAULT 0.0,
+        tax_percent       REAL NOT NULL DEFAULT 0.0,
+        unit_code         TEXT DEFAULT '',
+        category          TEXT DEFAULT '',
         available_net_qty INTEGER NOT NULL DEFAULT 0,
-        synced_at   TEXT NOT NULL
+        pack_size         INTEGER NOT NULL DEFAULT 0,
+        allow_loose_sale  INTEGER NOT NULL DEFAULT 0,
+        packing_display   TEXT DEFAULT '',
+        synced_at         TEXT NOT NULL
       )
     ''');
 
@@ -55,10 +58,18 @@ class DatabaseService {
       await db.execute('ALTER TABLE cached_products ADD COLUMN available_net_qty INTEGER NOT NULL DEFAULT 0');
     }
     if (oldVersion < 3) {
-      // Preserve legacy records, but prevent disconnected scans from being
-      // replayed after the POS reconnects. New versions never create or use
-      // this table.
       await db.execute('UPDATE pending_scans SET synced = 1');
+    }
+    if (oldVersion < 4) {
+      try {
+        await db.execute('ALTER TABLE cached_products ADD COLUMN pack_size INTEGER NOT NULL DEFAULT 0');
+      } catch (_) {}
+      try {
+        await db.execute('ALTER TABLE cached_products ADD COLUMN allow_loose_sale INTEGER NOT NULL DEFAULT 0');
+      } catch (_) {}
+      try {
+        await db.execute('ALTER TABLE cached_products ADD COLUMN packing_display TEXT DEFAULT ""');
+      } catch (_) {}
     }
   }
 
@@ -129,19 +140,21 @@ class DatabaseService {
     batch.delete('cached_products');
     final now = DateTime.now().toIso8601String();
     for (final p in products) {
+      final prod = Product.fromJson(p);
       batch.insert(
         'cached_products',
         {
-          'barcode':     p['barcode'] as String,
-          'name':        p['name'] as String? ?? '',
-          'mrp':         (p['mrp'] as num?)?.toDouble() ?? 0.0,
-          'tax_percent': (p['taxPercent'] as num?)?.toDouble() ?? 0.0,
-          'unit_code':   p['unitCode'] as String? ?? '',
-          'category':    p['category'] as String? ?? '',
-          'available_net_qty': int.tryParse(
-                  (p['availableNetQty'] ?? p['currentStock'] ?? 0).toString()) ??
-              0,
-          'synced_at':   now,
+          'barcode': prod.barcode,
+          'name': prod.name,
+          'mrp': prod.mrp,
+          'tax_percent': prod.taxPercent,
+          'unit_code': prod.unitCode,
+          'category': prod.category,
+          'available_net_qty': prod.availableNetQty,
+          'pack_size': prod.packSize,
+          'allow_loose_sale': prod.allowLooseSale ? 1 : 0,
+          'packing_display': prod.packagingDisplay,
+          'synced_at': now,
         },
         conflictAlgorithm: ConflictAlgorithm.replace,
       );

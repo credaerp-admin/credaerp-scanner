@@ -18,6 +18,13 @@ class ConnectionProvider extends ChangeNotifier {
   String? _lastError;
   bool _businessAssistantEnabled = false;
 
+  // Role-based access control — least-privilege defaults until PAIR_OK received
+  String _userRole = 'CASHIER';
+  String _username = '';
+  bool _canViewReports = false;
+  bool _canViewProfits = false;
+  bool _canViewPurchases = false;
+
   static const String _prefHost = 'scanner_host';
   static const String _prefPort = 'scanner_port';
   static const String _prefPin = 'scanner_pin';
@@ -41,6 +48,21 @@ class ConnectionProvider extends ChangeNotifier {
   String? get lastError => _lastError;
   bool get businessAssistantEnabled => _businessAssistantEnabled;
   WebSocketService get ws => _wsService;
+
+  /// Role of the currently logged-in desktop user (e.g. "CASHIER", "MANAGER").
+  String get userRole => _userRole;
+
+  /// Username of the currently logged-in desktop user.
+  String get username => _username;
+
+  /// True when the desktop session allows access to audit reports.
+  bool get canViewReports => _canViewReports;
+
+  /// True when the desktop session allows viewing profit/margin data.
+  bool get canViewProfits => _canViewProfits;
+
+  /// True when the desktop session allows viewing purchase/supplier data.
+  bool get canViewPurchases => _canViewPurchases;
 
   // ── Init ──────────────────────────────────────────────────────────────────
 
@@ -95,6 +117,7 @@ class ConnectionProvider extends ChangeNotifier {
   void disconnect() {
     _wsService.disconnect();
     _businessAssistantEnabled = false;
+    _resetRoleToLeastPrivilege();
     notifyListeners();
   }
 
@@ -103,6 +126,11 @@ class ConnectionProvider extends ChangeNotifier {
   void _onMessage(WsMessage msg) {
     if (msg.type == WsMessageType.pairOk) {
       _businessAssistantEnabled = msg.payload['businessAssistantEnabled'] == true;
+      _applyRolePayload(msg.payload);
+      notifyListeners();
+    } else if (msg.type == WsMessageType.sessionUpdate) {
+      // Desktop user logged in or out while mobile is paired
+      _applyRolePayload(msg.payload);
       notifyListeners();
     } else if (msg.type == WsMessageType.pairRejected) {
       _lastError = msg.getString('reason') ?? 'Pairing rejected';
@@ -126,6 +154,24 @@ class ConnectionProvider extends ChangeNotifier {
     }
   }
 
+  /// Parse role and permission booleans from a PAIR_OK or SESSION_UPDATE payload.
+  void _applyRolePayload(Map<String, dynamic> payload) {
+    _userRole = (payload['userRole'] as String? ?? 'CASHIER').toUpperCase();
+    _username = payload['username'] as String? ?? '';
+    _canViewReports = payload['canViewReports'] == true;
+    _canViewProfits = payload['canViewProfits'] == true;
+    _canViewPurchases = payload['canViewPurchases'] == true;
+  }
+
+  /// Reset all role-dependent flags to least-privilege (CASHIER equivalent).
+  void _resetRoleToLeastPrivilege() {
+    _userRole = 'CASHIER';
+    _username = '';
+    _canViewReports = false;
+    _canViewProfits = false;
+    _canViewPurchases = false;
+  }
+
   Future<void> _saveCatalog(WsMessage msg) async {
     try {
       final items = msg.getList('items');
@@ -144,6 +190,11 @@ class ConnectionProvider extends ChangeNotifier {
                 'unitCode': m['unitCode'] as String? ?? '',
                 'category': m['category'] as String? ?? '',
                 'availableNetQty': m['availableNetQty'] ?? m['currentStock'] ?? 0,
+                'packSize': int.tryParse(m['packSize']?.toString() ?? '') ??
+                    int.tryParse(m['packCount']?.toString() ?? '') ??
+                    0,
+                'allowLooseSale': m['allowLooseSale'] ?? m['allow_loose_sale'],
+                'packingDisplay': m['packingDisplay'] ?? m['packing_display'] ?? '',
               })
           .where((p) => p['barcode'] != null)
           .toList();
@@ -156,7 +207,10 @@ class ConnectionProvider extends ChangeNotifier {
   }
 
   void _onWsStateChange() {
-    if (!_wsService.isConnected) _businessAssistantEnabled = false;
+    if (!_wsService.isConnected) {
+      _businessAssistantEnabled = false;
+      _resetRoleToLeastPrivilege();
+    }
     notifyListeners();
   }
 

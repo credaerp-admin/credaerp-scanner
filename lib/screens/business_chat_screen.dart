@@ -29,10 +29,20 @@ class _BusinessChatScreenState extends State<BusinessChatScreen> {
   @override
   void initState() {
     super.initState();
-    _lines.add(const _ChatLine('Namaste / Nomoshkar 👋\nAsk about sales, stock, medicine location, fast-moving items, reorder quantity, customers, vendors, expiry, invoices, GST, profit, or any POS workflow. Type with English letters only.'));
+    final conn = context.read<ConnectionProvider>();
+    _lines.add(_ChatLine(_buildGreeting(conn)));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _messages = context.read<ConnectionProvider>().wsService.messageStream.listen(_onMessage);
     });
+  }
+
+  /// Greeting text — omits profit/supplier mentions for Cashier roles.
+  String _buildGreeting(ConnectionProvider conn) {
+    if (conn.canViewProfits) {
+      return 'Namaste / Nomoshkar 👋\nAsk about sales, stock, medicine location, fast-moving items, reorder quantity, customers, vendors, profit, expiry, invoices, or GST. Type with English letters only.';
+    } else {
+      return 'Namaste / Nomoshkar 👋\nAsk about medicine stock, location, generic substitutes, low stock items, today\'s sales, or customer details. Type with English letters only.';
+    }
   }
 
   void _onMessage(WsMessage message) {
@@ -59,7 +69,7 @@ class _BusinessChatScreenState extends State<BusinessChatScreen> {
         if (!mounted) return;
         setState(() {
           _waiting = false;
-          _lines.add(_ChatLine(_offlineAnswer(question)));
+          _lines.add(_ChatLine(_offlineAnswer(question, connection)));
         });
         _toBottom();
       });
@@ -68,13 +78,17 @@ class _BusinessChatScreenState extends State<BusinessChatScreen> {
     connection.wsService.sendChatQuery(question, DateTime.now().microsecondsSinceEpoch.toString());
   }
 
-  String _offlineAnswer(String question) {
+  String _offlineAnswer(String question, ConnectionProvider conn) {
     final q = question.toLowerCase();
     if (q == 'hi' || q == 'hello' || q == 'hey' || q == 'namaste' || q == 'nomoshkar') {
-      return 'Hello. I can help with sales, stock, medicine location, fast-moving items, reorder quantity, customers, suppliers, expiry, invoices, GST, profit, and POS workflow. Connect to the desktop POS for live business figures.';
+      if (conn.canViewProfits) {
+        return 'Hello. I can help with sales, stock, medicine location, fast-moving items, reorder quantity, customers, suppliers, expiry, invoices, GST, profit, and POS workflow. Connect to the desktop POS for live business figures.';
+      } else {
+        return 'Hello. I can help with medicine stock, location, generic substitutes, low stock items, and sales totals. Connect to the desktop POS for live figures.';
+      }
     }
     if (q.contains('help') || q.contains('kya kar') || q.contains('ki korte')) {
-      return 'Offline help: connect to the POS to ask live sales, stock, invoice, GST, customer, vendor, and expiry questions. I can still explain the POS workflow when disconnected.';
+      return 'Offline help: connect to the POS to ask live sales, stock, invoice, and customer questions. I can still explain the POS workflow when disconnected.';
     }
     return 'The POS is currently disconnected. I can answer workflow questions offline, but live business figures require a paired connection to the desktop POS.';
   }
@@ -91,14 +105,33 @@ class _BusinessChatScreenState extends State<BusinessChatScreen> {
   @override
   Widget build(BuildContext context) {
     final connection = context.watch<ConnectionProvider>();
+
+    // Prompt chips are role-aware — Cashiers only see operational queries.
+    final chips = connection.canViewProfits
+        ? [
+            'Aaj ka sale koto?',
+            'Ei masher profit?',
+            'Low stock kaun sa hai?',
+            'Which medicine is moving fast?',
+            'What medicine should I order?',
+            'Where is Januvia?',
+            'Ei masher bikri koto?',
+          ]
+        : [
+            'Aaj ka sale koto?',
+            'Low stock kaun sa hai?',
+            'Paracetamol stock koto?',
+            'Substitute of Dolo 650?',
+            'Where is Januvia?',
+            'Cash UPI Card today?',
+          ];
+
     return Scaffold(
       appBar: AppBar(title: const Text('Business Assistant'), actions: [
         Padding(padding: const EdgeInsets.only(right: 12), child: ConnectionStatusPill(isConnected: connection.isConnected, isConnecting: connection.isConnecting)),
       ]),
       body: Column(children: [
-        SizedBox(height: 54, child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8), children: [
-          _chip('Aaj ka sale koto?'), _chip('Low stock kaun sa hai?'), _chip('Which medicine is moving fast?'), _chip('What medicine should I order?'), _chip('Where is Januvia?'), _chip('Ei masher bikri koto?'),
-        ])),
+        SizedBox(height: 54, child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8), children: chips.map((c) => _chip(c)).toList())),
         Expanded(child: ListView.builder(controller: _scroll, padding: const EdgeInsets.fromLTRB(16, 8, 16, 16), itemCount: _lines.length + (_waiting ? 1 : 0), itemBuilder: (_, i) {
           if (_waiting && i == _lines.length) return const Align(alignment: Alignment.centerLeft, child: Padding(padding: EdgeInsets.all(12), child: Text('Reading POS data…')));
           final line = _lines[i];

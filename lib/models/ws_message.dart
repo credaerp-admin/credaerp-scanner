@@ -11,6 +11,7 @@ enum WsMessageType {
   pong,
   catalogSync,
   billGenerated,
+  advanceOrderCreated,
   shiftClosed,
   error,
   kicked,
@@ -18,6 +19,9 @@ enum WsMessageType {
   dashboardResult,
   chatResult,
   regulatoryWarning,
+  creditNoteResult,
+  reportResult,
+  sessionUpdate,
   unknown,
 }
 
@@ -50,6 +54,7 @@ class WsMessage {
         'PONG'           => WsMessageType.pong,
         'CATALOG_SYNC'   => WsMessageType.catalogSync,
         'BILL_GENERATED' => WsMessageType.billGenerated,
+        'ADVANCE_ORDER_CREATED' => WsMessageType.advanceOrderCreated,
         'SHIFT_CLOSED'   => WsMessageType.shiftClosed,
         'ERROR'          => WsMessageType.error,
         'KICKED'         => WsMessageType.kicked,
@@ -57,11 +62,20 @@ class WsMessage {
         'DASHBOARD_RESULT' => WsMessageType.dashboardResult,
         'CHAT_RESULT' => WsMessageType.chatResult,
         'REGULATORY_WARNING' => WsMessageType.regulatoryWarning,
+        'CREDIT_NOTE_RESULT' => WsMessageType.creditNoteResult,
+        'REPORT_RESULT' => WsMessageType.reportResult,
+        'SESSION_UPDATE' => WsMessageType.sessionUpdate,
         _                => WsMessageType.unknown,
       };
 
   String? getString(String key) => payload[key] as String?;
   double? getDouble(String key) =>
       double.tryParse(payload[key]?.toString() ?? '');
+  bool? getBool(String key) {
+    final val = payload[key];
+    if (val is bool) return val;
+    if (val != null) return val.toString().toLowerCase() == 'true';
+    return null;
+  }
   List<dynamic>? getList(String key) => payload[key] as List<dynamic>?;
 }
