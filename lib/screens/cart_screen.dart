@@ -623,6 +623,119 @@ class _CartScreenState extends State<CartScreen> {
         ),
       );
     }
+
+    // Check for quotation success
+    if (cartProvider.lastQuotationNo != null) {
+      final quoteNo = cartProvider.lastQuotationNo!;
+      final quoteType = cartProvider.lastQuotationType ?? 'QUOTATION';
+      final pdfBase64 = cartProvider.lastPdfBase64;
+      final customerName = cartProvider.lastCustomerName;
+      final customerPhone = cartProvider.lastCustomerPhone;
+      final whatsappMessage = cartProvider.lastWhatsappMessage;
+      cartProvider.clearLastQuotation();
+
+      showDialog(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: AppTheme.primary.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(Icons.request_quote_rounded,
+                    color: AppTheme.primary, size: 24),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(quoteType == 'PROFORMA' ? 'Proforma Invoice' : 'Quotation Saved',
+                        style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+                    Text(quoteNo,
+                        style: const TextStyle(fontSize: 13, color: AppTheme.primary, fontWeight: FontWeight.w600)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (customerName != null && customerName.isNotEmpty) ...[
+                Text('Customer: $customerName', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                const SizedBox(height: 4),
+              ],
+              if (customerPhone != null && customerPhone.isNotEmpty) ...[
+                Text('Mobile: $customerPhone', style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                const SizedBox(height: 10),
+              ],
+              const Text('Quotation created without stock deduction. You can share the PDF directly with the customer on WhatsApp.',
+                  style: TextStyle(fontSize: 12, color: Colors.black54)),
+              const SizedBox(height: 16),
+              ElevatedButton.icon(
+                onPressed: () async {
+                  final messenger = ScaffoldMessenger.of(ctx);
+                  if (pdfBase64 != null && pdfBase64.isNotEmpty) {
+                    try {
+                      final bytes = convert.base64Decode(pdfBase64.replaceAll(RegExp(r'\s+'), ''));
+                      final fileName = '${quoteNo.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_')}.pdf';
+                      final message = whatsappMessage ?? 'Dear Customer, Please find your Quotation $quoteNo attached.';
+                      await Clipboard.setData(ClipboardData(text: message));
+                      final dir = await getTemporaryDirectory();
+                      final file = io.File('${dir.path}/$fileName');
+                      await file.writeAsBytes(bytes, flush: true);
+
+                      var sharedToWhatsApp = false;
+                      if (customerPhone != null && customerPhone.isNotEmpty) {
+                        final installedPkgs = await _getInstalledWhatsAppPackages();
+                        final targetPkg = await _resolveTargetWhatsAppPackage(installedPkgs);
+                        sharedToWhatsApp = await _shareToWhatsApp(
+                            file.path, customerPhone, message, targetPackage: targetPkg);
+                      }
+                      if (!sharedToWhatsApp) {
+                        await SharePlus.instance.share(ShareParams(
+                          files: [XFile(file.path, mimeType: 'application/pdf', name: fileName)],
+                          text: message,
+                        ));
+                      }
+                    } catch (e) {
+                      messenger.showSnackBar(SnackBar(content: Text('Error sharing quotation: $e')));
+                    }
+                  }
+                },
+                icon: const Icon(Icons.share, size: 18),
+                label: const Text('Share via WhatsApp'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF25D366),
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size(double.infinity, 48),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Keep Cart'),
+            ),
+            TextButton(
+              onPressed: () {
+                cartProvider.clearCart();
+                Navigator.pop(ctx);
+              },
+              child: const Text('Clear Cart', style: TextStyle(color: AppTheme.error)),
+            ),
+          ],
+        ),
+      );
+    }
   }
 
   String _invoicePdfFileName(String invoiceNo) {
@@ -813,8 +926,37 @@ class _CartScreenState extends State<CartScreen> {
       ),
       body: Column(
         children: [
+          // ── Wholesale Mode Indicator ─────────────────────────────────
+          if (connProvider.isWholesaleMode && !connProvider.isPharmacy)
+            Container(
+              width: double.infinity,
+              color: const Color(0xFF0D9488), // teal-600
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: Row(
+                children: [
+                  const Text('🏭', style: TextStyle(fontSize: 16)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Wholesale Mode'
+                      '${connProvider.selectedCustomerName.isNotEmpty ? ' — ${connProvider.selectedCustomerName}' : ''}',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+                  const Text(
+                    'Wholesale prices active',
+                    style: TextStyle(color: Colors.white70, fontSize: 11),
+                  ),
+                ],
+              ),
+            ),
           // ── Dual Mode Switcher ──────────────────────────────────────
           Container(
+
             color: Colors.white,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
             child: Container(
@@ -951,7 +1093,9 @@ class _CartScreenState extends State<CartScreen> {
                 const SizedBox(height: 8),
                 Text(
                   connProvider.isConnected
-                      ? 'Scan barcodes or pick medicines from catalog to start billing.'
+                      ? (connProvider.isPharmacy
+                          ? 'Scan barcodes or pick medicines from catalog to start billing.'
+                          : 'Scan barcodes or pick products from catalog to start billing.')
                       : 'Connect to your CredaERP desktop terminal via Wi-Fi to sync live cart & scan items.',
                   textAlign: TextAlign.center,
                   style: const TextStyle(
@@ -989,9 +1133,9 @@ class _CartScreenState extends State<CartScreen> {
                   child: OutlinedButton.icon(
                     onPressed: () => widget.onNavigateTab?.call(1),
                     icon: const Icon(Icons.search_rounded, size: 18),
-                    label: const Text(
-                      'Browse Medicine Catalog',
-                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                    label: Text(
+                      connProvider.isPharmacy ? 'Browse Medicine Catalog' : 'Browse Product Catalog',
+                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
                     ),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: AppTheme.textMain,
@@ -1054,18 +1198,22 @@ class _CartScreenState extends State<CartScreen> {
                           ],
                         ),
                         const SizedBox(height: 10),
-                        const Text(
-                          'Need to Pre-Book Medicines?',
-                          style: TextStyle(
+                        Text(
+                          connProvider.isPharmacy
+                              ? 'Need to Pre-Book Medicines?'
+                              : 'Need to Pre-Book Items?',
+                          style: const TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w700,
                             color: AppTheme.textMain,
                           ),
                         ),
                         const SizedBox(height: 4),
-                        const Text(
-                          'Pre-order medicines for customers whether in stock or out-of-stock. Shortages automatically queue for procurement.',
-                          style: TextStyle(
+                        Text(
+                          connProvider.isPharmacy
+                              ? 'Pre-order medicines for customers whether in stock or out-of-stock. Shortages automatically queue for procurement.'
+                              : 'Pre-book items for customers whether in stock or out-of-stock. Shortages automatically queue for supplier ordering.',
+                          style: const TextStyle(
                             fontSize: 12.5,
                             color: AppTheme.textMuted,
                             height: 1.45,
@@ -1162,26 +1310,58 @@ class _CartScreenState extends State<CartScreen> {
                       ),
                     ],
                   ),
-                  InkWell(
-                    onTap: () => widget.onNavigateTab?.call(2),
-                    borderRadius: BorderRadius.circular(6),
-                    child: const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                      child: Row(
-                        children: [
-                          Icon(Icons.qr_code_scanner, size: 14, color: AppTheme.primary),
-                          SizedBox(width: 4),
-                          Text(
-                            '+ Scan More',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                              color: AppTheme.primary,
-                            ),
+                  Row(
+                    children: [
+                      InkWell(
+                        onTap: () => _showBulkDiscountDialog(context, cartProvider),
+                        borderRadius: BorderRadius.circular(6),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          decoration: const BoxDecoration(
+                            color: Color(0xFFFEF3C7),
+                            borderRadius: BorderRadius.all(Radius.circular(6)),
+                            border: Border.fromBorderSide(BorderSide(color: Color(0xFFFCD34D))),
                           ),
-                        ],
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.percent, size: 12, color: Color(0xFF92400E)),
+                              SizedBox(width: 4),
+                              Text(
+                                'All Disc%',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF92400E),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
-                    ),
+                      const SizedBox(width: 8),
+                      InkWell(
+                        onTap: () => widget.onNavigateTab?.call(2),
+                        borderRadius: BorderRadius.circular(6),
+                        child: const Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                          child: Row(
+                            children: [
+                              Icon(Icons.qr_code_scanner, size: 14, color: AppTheme.primary),
+                              SizedBox(width: 4),
+                              Text(
+                                '+ Scan More',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                  color: AppTheme.primary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -1238,7 +1418,7 @@ class _CartScreenState extends State<CartScreen> {
                     ),
                     const Divider(height: 20),
                     _buildPriceRow(
-                      'Price (Total MRP)',
+                      context.watch<ConnectionProvider>().isPharmacy ? 'Price (Total MRP)' : 'Subtotal',
                       '₹${rawSubtotal.toStringAsFixed(2)}',
                     ),
                     if (totalSavings > 0) ...[
@@ -1354,25 +1534,54 @@ class _CartScreenState extends State<CartScreen> {
                 const SizedBox(width: 8),
 
                 // Advance Order CTA
-                OutlinedButton(
-                  onPressed: connProvider.isConnected
-                      ? () {
-                          HapticFeedback.lightImpact();
-                          _showCheckoutModal(context, cartProvider,
-                              initialTab: 1);
-                        }
-                      : null,
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppTheme.advanceBlue,
-                    side: const BorderSide(color: AppTheme.advanceBlue),
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 10, vertical: 12),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+                Tooltip(
+                  message: 'Advance Order',
+                  child: OutlinedButton(
+                    onPressed: connProvider.isConnected
+                        ? () {
+                            HapticFeedback.lightImpact();
+                            _showCheckoutModal(context, cartProvider,
+                                initialTab: 1);
+                          }
+                        : null,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppTheme.advanceBlue,
+                      side: const BorderSide(color: AppTheme.advanceBlue),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      minimumSize: const Size(44, 46),
                     ),
-                    minimumSize: const Size(44, 46),
+                    child: const Icon(Icons.assignment_outlined, size: 20),
                   ),
-                  child: const Icon(Icons.assignment_outlined, size: 20),
+                ),
+                const SizedBox(width: 8),
+
+                // Quotation / Proforma CTA
+                Tooltip(
+                  message: 'Quotation / Proforma',
+                  child: OutlinedButton(
+                    onPressed: connProvider.isConnected
+                        ? () {
+                            HapticFeedback.lightImpact();
+                            _showCheckoutModal(context, cartProvider,
+                                initialTab: 2);
+                          }
+                        : null,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFF059669),
+                      side: const BorderSide(color: Color(0xFF059669)),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      minimumSize: const Size(44, 46),
+                    ),
+                    child: const Icon(Icons.request_quote_outlined, size: 20),
+                  ),
                 ),
                 const SizedBox(width: 8),
 
@@ -1523,10 +1732,12 @@ class _CartScreenState extends State<CartScreen> {
                   ),
                 ),
                 const SizedBox(height: 20),
-                const Text(
-                  'No Medicines in Advance Order',
+                Text(
+                  context.watch<ConnectionProvider>().isPharmacy
+                      ? 'No Medicines in Advance Order'
+                      : 'No Items in Advance Order',
                   textAlign: TextAlign.center,
-                  style: TextStyle(
+                  style: const TextStyle(
                     fontSize: 20,
                     fontWeight: FontWeight.w800,
                     color: AppTheme.textMain,
@@ -1534,10 +1745,12 @@ class _CartScreenState extends State<CartScreen> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                const Text(
-                  'Pre-book medicines for customers whether in stock, low stock, or completely out-of-stock. Shortages are automatically queued for procurement.',
+                Text(
+                  context.watch<ConnectionProvider>().isPharmacy
+                      ? 'Pre-book medicines for customers whether in stock, low stock, or completely out-of-stock. Shortages are automatically queued for procurement.'
+                      : 'Pre-book items for customers whether in stock, low stock, or out-of-stock. Shortages are automatically queued for supplier ordering.',
                   textAlign: TextAlign.center,
-                  style: TextStyle(
+                  style: const TextStyle(
                     color: AppTheme.textMuted,
                     fontSize: 13.5,
                     height: 1.45,
@@ -1550,9 +1763,11 @@ class _CartScreenState extends State<CartScreen> {
                   child: ElevatedButton.icon(
                     onPressed: () => _openMedicinePicker(context, advOrder),
                     icon: const Icon(Icons.add_rounded, size: 20),
-                    label: const Text(
-                      'Add Medicine from Catalog',
-                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, letterSpacing: 0.2),
+                    label: Text(
+                      context.watch<ConnectionProvider>().isPharmacy
+                          ? 'Add Medicine from Catalog'
+                          : 'Add Item from Catalog',
+                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, letterSpacing: 0.2),
                     ),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppTheme.advanceBlue,
@@ -1616,7 +1831,7 @@ class _CartScreenState extends State<CartScreen> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                '${advOrder.itemCount} Medicine${advOrder.itemCount == 1 ? '' : 's'} Selected',
+                '${advOrder.itemCount} ${context.watch<ConnectionProvider>().isPharmacy ? 'Medicine' : 'Item'}${advOrder.itemCount == 1 ? '' : 's'} Selected',
                 style: const TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 14,
@@ -1625,8 +1840,9 @@ class _CartScreenState extends State<CartScreen> {
               TextButton.icon(
                 onPressed: () => _openMedicinePicker(context, advOrder),
                 icon: const Icon(Icons.add, size: 16),
-                label: const Text('Add Medicine',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                label: Text(
+                    context.watch<ConnectionProvider>().isPharmacy ? 'Add Medicine' : 'Add Item',
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                 style: TextButton.styleFrom(
                   foregroundColor: AppTheme.advanceBlue,
                   backgroundColor:
@@ -1684,11 +1900,14 @@ class _CartScreenState extends State<CartScreen> {
                           return;
                         }
                         advOrder.updateQuantity(
-                            item.barcode, item.quantity + item.stepSize);
+                            item.barcode, item.quantity + item.stepSize,
+                            variantId: item.variantId);
                       },
                       onDecrease: () => advOrder.updateQuantity(
-                          item.barcode, item.quantity - item.stepSize),
-                      onRemove: () => advOrder.removeItem(item.barcode),
+                          item.barcode, item.quantity - item.stepSize,
+                          variantId: item.variantId),
+                      onRemove: () => advOrder.removeItem(item.barcode,
+                          variantId: item.variantId),
                     ),
                   )),
 
@@ -1847,17 +2066,19 @@ class _CartScreenState extends State<CartScreen> {
                       ),
                       const SizedBox(height: 12),
 
-                      TextField(
-                        controller: _advDoctorCtrl,
-                        textCapitalization: TextCapitalization.words,
-                        decoration: const InputDecoration(
-                          labelText: 'Doctor Name (Optional)',
-                          prefixIcon: Icon(Icons.medical_services),
-                          border: OutlineInputBorder(),
-                          isDense: true,
+                      if (context.watch<ConnectionProvider>().isPharmacy) ...[
+                        TextField(
+                          controller: _advDoctorCtrl,
+                          textCapitalization: TextCapitalization.words,
+                          decoration: const InputDecoration(
+                            labelText: 'Doctor Name (Optional)',
+                            prefixIcon: Icon(Icons.medical_services),
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 12),
+                        const SizedBox(height: 12),
+                      ],
 
                       TextField(
                         controller: _advNotesCtrl,
@@ -1985,9 +2206,11 @@ class _CartScreenState extends State<CartScreen> {
       return;
     }
     if (advOrder.isEmpty) {
+      final itemWord =
+          context.read<ConnectionProvider>().isPharmacy ? 'medicine' : 'item';
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-            content: Text('Please add at least one medicine to the order.')),
+        SnackBar(
+            content: Text('Please add at least one $itemWord to the order.')),
       );
       return;
     }
@@ -2133,6 +2356,67 @@ class _CartScreenState extends State<CartScreen> {
     );
     if (confirmed == true) cart.clearCart();
   }
+
+  void _showBulkDiscountDialog(BuildContext context, CartProvider cartProvider) {
+    if (cartProvider.items.isEmpty) return;
+    final ctrl = TextEditingController();
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Apply Discount % to All Items'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Set the same line-item discount % for all ${cartProvider.items.length} items in the cart.\n(Cash/Global discount remains separate.)',
+              style: const TextStyle(fontSize: 13, color: AppTheme.textMuted),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: ctrl,
+              autofocus: true,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(
+                labelText: 'Discount %',
+                hintText: 'e.g. 5.0 or 10.0',
+                suffixText: '%',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              final text = ctrl.text.trim();
+              if (text.isEmpty) {
+                Navigator.pop(ctx);
+                return;
+              }
+              final pct = double.tryParse(text);
+              if (pct == null || pct < 0 || pct > 100) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Discount % must be between 0 and 100')),
+                );
+                return;
+              }
+              cartProvider.updateAllItemsDiscount(pct);
+              Navigator.pop(ctx);
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.primary,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Apply to All'),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _CheckoutBottomSheet extends StatefulWidget {
@@ -2172,6 +2456,13 @@ class _CheckoutBottomSheetState extends State<_CheckoutBottomSheet> {
   final _advNotesCtrl = TextEditingController();
   DateTime _expectedDate = DateTime.now().add(const Duration(days: 1));
   String _advPaymentMode = 'Cash';
+
+  // Quotation / Proforma Invoice controllers
+  final _quotePhoneCtrl = TextEditingController();
+  final _quoteNameCtrl = TextEditingController();
+  final _quoteGstinCtrl = TextEditingController();
+  final _quoteNotesCtrl = TextEditingController();
+  String _quoteType = 'QUOTATION';
 
   @override
   void initState() {
@@ -2226,6 +2517,10 @@ class _CheckoutBottomSheetState extends State<_CheckoutBottomSheet> {
     _advPrescriptionCtrl.dispose();
     _advAmountCtrl.dispose();
     _advNotesCtrl.dispose();
+    _quotePhoneCtrl.dispose();
+    _quoteNameCtrl.dispose();
+    _quoteGstinCtrl.dispose();
+    _quoteNotesCtrl.dispose();
     super.dispose();
   }
 
@@ -2330,6 +2625,25 @@ class _CheckoutBottomSheetState extends State<_CheckoutBottomSheet> {
     );
   }
 
+  void _onSaveQuotation() {
+    Navigator.pop(context);
+    widget.cart.sendSaveQuotation(
+      type: _quoteType,
+      customerPhone: _quotePhoneCtrl.text.trim().isNotEmpty
+          ? _quotePhoneCtrl.text.trim()
+          : null,
+      customerName: _quoteNameCtrl.text.trim().isNotEmpty
+          ? _quoteNameCtrl.text.trim()
+          : null,
+      customerGstin: _quoteGstinCtrl.text.trim().isNotEmpty
+          ? _quoteGstinCtrl.text.trim()
+          : null,
+      notes: _quoteNotesCtrl.text.trim().isNotEmpty
+          ? _quoteNotesCtrl.text.trim()
+          : null,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final mediaQuery = MediaQuery.of(context);
@@ -2345,19 +2659,24 @@ class _CheckoutBottomSheetState extends State<_CheckoutBottomSheet> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // ── Tab selector: Regular Bill vs Advance Order ───────────
+              // ── Tab selector: Regular Bill vs Advance Order vs Quote / PI ───
               Center(
                 child: SegmentedButton<int>(
                   segments: const [
                     ButtonSegment<int>(
                       value: 0,
                       icon: Icon(Icons.receipt_long),
-                      label: Text('Regular Bill'),
+                      label: Text('Bill'),
                     ),
                     ButtonSegment<int>(
                       value: 1,
                       icon: Icon(Icons.assignment),
-                      label: Text('Advance Order'),
+                      label: Text('Advance'),
+                    ),
+                    ButtonSegment<int>(
+                      value: 2,
+                      icon: Icon(Icons.request_quote),
+                      label: Text('Quote/PI'),
                     ),
                   ],
                   selected: {_selectedTab},
@@ -2367,19 +2686,38 @@ class _CheckoutBottomSheetState extends State<_CheckoutBottomSheet> {
                       if (_selectedTab == 1) {
                         if (_advPhoneCtrl.text.isEmpty && _phoneCtrl.text.isNotEmpty) {
                           _advPhoneCtrl.text = _phoneCtrl.text;
+                        } else if (_advPhoneCtrl.text.isEmpty && _quotePhoneCtrl.text.isNotEmpty) {
+                          _advPhoneCtrl.text = _quotePhoneCtrl.text;
                         }
                         if (_advNameCtrl.text.isEmpty && _nameCtrl.text.isNotEmpty) {
                           _advNameCtrl.text = _nameCtrl.text;
+                        } else if (_advNameCtrl.text.isEmpty && _quoteNameCtrl.text.isNotEmpty) {
+                          _advNameCtrl.text = _quoteNameCtrl.text;
                         }
                         if (_advDoctorCtrl.text.isEmpty && _doctorCtrl.text.isNotEmpty) {
                           _advDoctorCtrl.text = _doctorCtrl.text;
                         }
+                      } else if (_selectedTab == 2) {
+                        if (_quotePhoneCtrl.text.isEmpty && _phoneCtrl.text.isNotEmpty) {
+                          _quotePhoneCtrl.text = _phoneCtrl.text;
+                        } else if (_quotePhoneCtrl.text.isEmpty && _advPhoneCtrl.text.isNotEmpty) {
+                          _quotePhoneCtrl.text = _advPhoneCtrl.text;
+                        }
+                        if (_quoteNameCtrl.text.isEmpty && _nameCtrl.text.isNotEmpty) {
+                          _quoteNameCtrl.text = _nameCtrl.text;
+                        } else if (_quoteNameCtrl.text.isEmpty && _advNameCtrl.text.isNotEmpty) {
+                          _quoteNameCtrl.text = _advNameCtrl.text;
+                        }
                       } else {
                         if (_phoneCtrl.text.isEmpty && _advPhoneCtrl.text.isNotEmpty) {
                           _phoneCtrl.text = _advPhoneCtrl.text;
+                        } else if (_phoneCtrl.text.isEmpty && _quotePhoneCtrl.text.isNotEmpty) {
+                          _phoneCtrl.text = _quotePhoneCtrl.text;
                         }
                         if (_nameCtrl.text.isEmpty && _advNameCtrl.text.isNotEmpty) {
                           _nameCtrl.text = _advNameCtrl.text;
+                        } else if (_nameCtrl.text.isEmpty && _quoteNameCtrl.text.isNotEmpty) {
+                          _nameCtrl.text = _quoteNameCtrl.text;
                         }
                         if (_doctorCtrl.text.isEmpty && _advDoctorCtrl.text.isNotEmpty) {
                           _doctorCtrl.text = _advDoctorCtrl.text;
@@ -2415,16 +2753,18 @@ class _CheckoutBottomSheetState extends State<_CheckoutBottomSheet> {
                     border: OutlineInputBorder(),
                   ),
                 ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _doctorCtrl,
-                  textCapitalization: TextCapitalization.words,
-                  decoration: const InputDecoration(
-                    labelText: 'Doctor Name (Optional)',
-                    prefixIcon: Icon(Icons.medical_services),
-                    border: OutlineInputBorder(),
+                if (context.watch<ConnectionProvider>().isPharmacy) ...[
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _doctorCtrl,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: const InputDecoration(
+                      labelText: 'Doctor Name (Optional)',
+                      prefixIcon: Icon(Icons.medical_services),
+                      border: OutlineInputBorder(),
+                    ),
                   ),
-                ),
+                ],
                 const SizedBox(height: 12),
                 TextField(
                   controller: _discountCtrl,
@@ -2766,7 +3106,7 @@ class _CheckoutBottomSheetState extends State<_CheckoutBottomSheet> {
                     );
                   },
                 ),
-              ] else ...[
+              ] else if (_selectedTab == 1) ...[
                 // ── Advance Order Form ─────────────────────────────────
                 const Text('Advance Order Details',
                     style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
@@ -2839,25 +3179,27 @@ class _CheckoutBottomSheetState extends State<_CheckoutBottomSheet> {
                   onSelected: (val) =>
                       setState(() => _advPaymentMode = val),
                 ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _advDoctorCtrl,
-                  textCapitalization: TextCapitalization.words,
-                  decoration: const InputDecoration(
-                    labelText: 'Doctor Name (Optional)',
-                    prefixIcon: Icon(Icons.medical_services),
-                    border: OutlineInputBorder(),
+                if (context.watch<ConnectionProvider>().isPharmacy) ...[
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _advDoctorCtrl,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: const InputDecoration(
+                      labelText: 'Doctor Name (Optional)',
+                      prefixIcon: Icon(Icons.medical_services),
+                      border: OutlineInputBorder(),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _advPrescriptionCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Prescription No (Optional)',
-                    prefixIcon: Icon(Icons.note_alt_outlined),
-                    border: OutlineInputBorder(),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _advPrescriptionCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Prescription No (Optional)',
+                      prefixIcon: Icon(Icons.note_alt_outlined),
+                      border: OutlineInputBorder(),
+                    ),
                   ),
-                ),
+                ],
                 const SizedBox(height: 12),
                 TextField(
                   controller: _advNotesCtrl,
@@ -2879,6 +3221,92 @@ class _CheckoutBottomSheetState extends State<_CheckoutBottomSheet> {
                     padding: const EdgeInsets.symmetric(vertical: 16),
                   ),
                 ),
+              ] else ...[
+                // ── Quotation / Proforma Invoice Form ──────────────────
+                const Text('Quotation / Proforma Invoice',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 4),
+                const Text(
+                  'Generate formal quotation or proforma invoice with PDF & WhatsApp share.',
+                  style: TextStyle(fontSize: 12, color: AppTheme.textMuted),
+                ),
+                const SizedBox(height: 16),
+                SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment<String>(
+                      value: 'QUOTATION',
+                      icon: Icon(Icons.description_outlined),
+                      label: Text('Quotation'),
+                    ),
+                    ButtonSegment<String>(
+                      value: 'PROFORMA',
+                      icon: Icon(Icons.receipt_outlined),
+                      label: Text('Proforma Inv'),
+                    ),
+                  ],
+                  selected: {_quoteType},
+                  onSelectionChanged: (newSelection) {
+                    setState(() => _quoteType = newSelection.first);
+                  },
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: _quotePhoneCtrl,
+                  keyboardType: TextInputType.phone,
+                  decoration: const InputDecoration(
+                    labelText: 'Customer Mobile (for WhatsApp Share)',
+                    prefixIcon: Icon(Icons.phone),
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _quoteNameCtrl,
+                  textCapitalization: TextCapitalization.words,
+                  decoration: const InputDecoration(
+                    labelText: 'Customer / Business Name (Optional)',
+                    prefixIcon: Icon(Icons.person),
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _quoteGstinCtrl,
+                  textCapitalization: TextCapitalization.characters,
+                  decoration: const InputDecoration(
+                    labelText: 'Customer GSTIN (Optional B2B)',
+                    prefixIcon: Icon(Icons.badge_outlined),
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _quoteNotesCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Notes / Validity (e.g. Valid 15 days)',
+                    prefixIcon: Icon(Icons.comment),
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 20),
+                ElevatedButton.icon(
+                  onPressed: _onSaveQuotation,
+                  icon: const Icon(Icons.send_to_mobile),
+                  label: Text(
+                    _quoteType == 'QUOTATION'
+                        ? 'Save & Share Quotation'
+                        : 'Save & Share Proforma',
+                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF059669),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
               ],
             ],
           ),
@@ -2898,6 +3326,7 @@ class _CartItemCard extends StatelessWidget {
     final step = item.allowLooseSale ? 1 : (item.packSize > 0 ? item.packSize : 1);
     final rawPackTotal = item.unitPrice * (item.quantity / (item.packSize > 0 ? item.packSize : 1));
     final hasDiscount = item.discountPercent > 0;
+    final isVariant = item.variantName != null && item.variantName!.isNotEmpty;
 
     return Container(
       decoration: BoxDecoration(
@@ -2921,64 +3350,106 @@ class _CartItemCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: AppTheme.primary.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(Icons.medication_rounded,
-                    color: AppTheme.primary, size: 20),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      item.name,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 14,
-                        color: AppTheme.textMain,
-                        letterSpacing: -0.1,
-                      ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                      color: (isVariant ? const Color(0xFF6366F1) : AppTheme.primary)
+                          .withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(10),
                     ),
-                    const SizedBox(height: 3),
-                    Row(
+                    child: Icon(
+                      (isVariant || !context.watch<ConnectionProvider>().isPharmacy)
+                          ? Icons.checkroom_rounded
+                          : Icons.medication_rounded,
+                      color: isVariant ? const Color(0xFF6366F1) : AppTheme.primary,
+                      size: 20,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF1F5F9),
-                            borderRadius: BorderRadius.circular(4),
+                        Text(
+                          item.name,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14,
+                            color: AppTheme.textMain,
+                            letterSpacing: -0.1,
                           ),
-                          child: Text(
-                            item.packSize > 1
-                                ? 'Pack of ${item.packSize}'
-                                : (item.allowLooseSale ? 'Loose Sale' : 'Strip/Unit'),
-                            style: const TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w600,
-                              color: AppTheme.textMuted,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        if (isVariant) ...[
+                          const SizedBox(height: 3),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFEFF6FF),
+                              borderRadius: BorderRadius.circular(4),
+                              border: Border.all(color: const Color(0xFFBFDBFE)),
+                            ),
+                            child: Text(
+                              item.variantName!,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: Color(0xFF1D4ED8),
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          '₹${item.unitPrice.toStringAsFixed(2)}/pack',
-                          style: const TextStyle(
-                            fontSize: 11.5,
-                            color: AppTheme.textMuted,
-                          ),
+                        ],
+                        const SizedBox(height: 3),
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF1F5F9),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text(
+                                item.packSize > 1
+                                    ? 'Pack of ${item.packSize}'
+                                    : (isVariant || !context.watch<ConnectionProvider>().isPharmacy
+                                        ? 'Piece/Unit'
+                                        : (item.allowLooseSale ? 'Loose Sale' : 'Strip/Unit')),
+                                style: const TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppTheme.textMuted,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              isVariant
+                                  ? '₹${item.unitPrice.toStringAsFixed(2)}/pc'
+                                  : '₹${item.unitPrice.toStringAsFixed(2)}/pack',
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                color: AppTheme.textMuted,
+                              ),
+                            ),
+                            if (!context.watch<ConnectionProvider>().isPharmacy &&
+                                item.tagMrp > 0 &&
+                                item.tagMrp > item.unitPrice) ...[
+                              const SizedBox(width: 5),
+                              Text(
+                                'MRP ₹${item.tagMrp.toStringAsFixed(2)}',
+                                style: const TextStyle(
+                                  fontSize: 10.5,
+                                  decoration: TextDecoration.lineThrough,
+                                  color: AppTheme.textMuted,
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                       ],
                     ),
-                  ],
-                ),
-              ),
+                  ),
               IconButton(
                 icon: const Icon(Icons.delete_outline_rounded,
                     color: Color(0xFFEF4444), size: 20),
@@ -2987,7 +3458,7 @@ class _CartItemCard extends StatelessWidget {
                 tooltip: 'Remove',
                 onPressed: () {
                   HapticFeedback.lightImpact();
-                  cartProvider.removeItem(item.barcode);
+                  cartProvider.removeItem(item.barcode, variantId: item.variantId);
                 },
               ),
             ],
@@ -3099,9 +3570,9 @@ class _CartItemCard extends StatelessWidget {
                         HapticFeedback.lightImpact();
                         final nextQty = item.quantity - step;
                         if (nextQty <= 0) {
-                          cartProvider.removeItem(item.barcode);
+                          cartProvider.removeItem(item.barcode, variantId: item.variantId);
                         } else {
-                          cartProvider.updateItemQuantity(item.barcode, nextQty);
+                          cartProvider.updateItemQuantity(item.barcode, nextQty, variantId: item.variantId);
                         }
                       },
                       child: Padding(
@@ -3134,7 +3605,23 @@ class _CartItemCard extends StatelessWidget {
                       borderRadius: const BorderRadius.horizontal(right: Radius.circular(9)),
                       onTap: () {
                         HapticFeedback.lightImpact();
-                        cartProvider.updateItemQuantity(item.barcode, item.quantity + step);
+                        final updated = cartProvider.updateItemQuantity(
+                          item.barcode,
+                          item.quantity + step,
+                          variantId: item.variantId,
+                        );
+                        if (!updated) {
+                          ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Maximum quantity per line item is ${CartProvider.maxCartItemQuantity}.',
+                              ),
+                              backgroundColor: Color(0xFFD97706),
+                              behavior: SnackBarBehavior.floating,
+                            ),
+                          );
+                        }
                       },
                       child: const Padding(
                         padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -3177,7 +3664,7 @@ class _CartItemCard extends StatelessWidget {
           TextButton(
             onPressed: () {
               final pct = double.tryParse(ctrl.text.trim()) ?? 0.0;
-              cartProvider.updateItemDiscount(item.barcode, pct);
+              cartProvider.updateItemDiscount(item.barcode, pct, variantId: item.variantId);
               Navigator.pop(ctx);
             },
             child: const Text('Save'),
@@ -3677,9 +4164,11 @@ class _MedicinePickerSheetState extends State<_MedicinePickerSheet> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text(
-                    'Pick Medicine for Order',
-                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                  Text(
+                    context.watch<ConnectionProvider>().isPharmacy
+                        ? 'Pick Medicine for Order'
+                        : 'Pick Item for Order',
+                    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
                   ),
                   IconButton(
                     icon: const Icon(Icons.close),
@@ -3692,7 +4181,9 @@ class _MedicinePickerSheetState extends State<_MedicinePickerSheet> {
                 controller: _searchCtrl,
                 autofocus: true,
                 decoration: InputDecoration(
-                  hintText: 'Search medicine by name or barcode...',
+                  hintText: context.watch<ConnectionProvider>().isPharmacy
+                      ? 'Search medicine by name or barcode...'
+                      : 'Search item by name, brand, or barcode...',
                   prefixIcon: const Icon(Icons.search),
                   suffixIcon: _searchCtrl.text.isNotEmpty
                       ? IconButton(
@@ -3724,8 +4215,8 @@ class _MedicinePickerSheetState extends State<_MedicinePickerSheet> {
                         ? Center(
                             child: Text(
                               _searchCtrl.text.isEmpty
-                                  ? 'No cached medicines found.'
-                                  : 'No medicines matching "${_searchCtrl.text}"',
+                                  ? 'No cached ${context.watch<ConnectionProvider>().isPharmacy ? 'medicines' : 'items'} found.'
+                                  : 'No ${context.watch<ConnectionProvider>().isPharmacy ? 'medicines' : 'items'} matching "${_searchCtrl.text}"',
                               style: const TextStyle(
                                   color: AppTheme.textMuted, fontSize: 14),
                             ),
@@ -3733,6 +4224,7 @@ class _MedicinePickerSheetState extends State<_MedicinePickerSheet> {
                         : ListenableBuilder(
                             listenable: widget.advOrder,
                             builder: (ctx, _) {
+                              final isPharma = ctx.watch<ConnectionProvider>().isPharmacy;
                               return ListView.separated(
                                 itemCount: _results.length,
                                 separatorBuilder: (_, __) =>
@@ -3790,12 +4282,14 @@ class _MedicinePickerSheetState extends State<_MedicinePickerSheet> {
                                         Row(
                                           children: [
                                             Text(
-                                                '₹${p.mrp.toStringAsFixed(2)}',
-                                                style: const TextStyle(
+                                                '₹${p.effectivePrice(isPharma, isWholesale: context.read<ConnectionProvider>().isWholesaleMode).toStringAsFixed(2)}',
+                                                style: TextStyle(
                                                     fontWeight:
                                                         FontWeight.bold,
                                                     fontSize: 13,
-                                                    color: AppTheme.primary)),
+                                                    color: context.read<ConnectionProvider>().isWholesaleMode
+                                                        ? const Color(0xFF0F766E)
+                                                        : AppTheme.primary)),
                                             const SizedBox(width: 8),
                                             StockStatusBadge(
                                                 availableStock:

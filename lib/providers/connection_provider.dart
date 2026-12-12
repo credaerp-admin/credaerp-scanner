@@ -17,6 +17,7 @@ class ConnectionProvider extends ChangeNotifier {
   StreamSubscription<WsMessage>? _msgSub;
   String? _lastError;
   bool _businessAssistantEnabled = false;
+  bool _isPharmacy = true;
 
   // Role-based access control — least-privilege defaults until PAIR_OK received
   String _userRole = 'CASHIER';
@@ -25,10 +26,16 @@ class ConnectionProvider extends ChangeNotifier {
   bool _canViewProfits = false;
   bool _canViewPurchases = false;
 
+  // Wholesale mode — set when desktop selects a WHOLESALE customer
+  bool _isWholesaleMode = false;
+  String _selectedCustomerName = '';
+  String _selectedCustomerType = '';
+
   static const String _prefHost = 'scanner_host';
   static const String _prefPort = 'scanner_port';
   static const String _prefPin = 'scanner_pin';
   static const String _prefDeviceId = 'scanner_device_id';
+  static const String _prefSecure = 'scanner_secure';
 
   ConnectionProvider({
     required WebSocketService wsService,
@@ -47,6 +54,7 @@ class ConnectionProvider extends ChangeNotifier {
   bool get isConnecting => _wsService.isConnecting;
   String? get lastError => _lastError;
   bool get businessAssistantEnabled => _businessAssistantEnabled;
+  bool get isPharmacy => _isPharmacy;
   WebSocketService get ws => _wsService;
 
   /// Role of the currently logged-in desktop user (e.g. "CASHIER", "MANAGER").
@@ -63,6 +71,17 @@ class ConnectionProvider extends ChangeNotifier {
 
   /// True when the desktop session allows viewing purchase/supplier data.
   bool get canViewPurchases => _canViewPurchases;
+
+  /// True when a WHOLESALE customer is currently selected on the desktop POS.
+  /// Used to show wholesale prices on catalog/cart screens.
+  bool get isWholesaleMode => _isWholesaleMode;
+
+  /// Display name of the customer currently selected on the desktop POS.
+  /// Empty string when no customer is selected (walk-in).
+  String get selectedCustomerName => _selectedCustomerName;
+
+  /// Customer type string: "RETAIL", "WHOLESALE", or "" (walk-in).
+  String get selectedCustomerType => _selectedCustomerType;
 
   // ── Init ──────────────────────────────────────────────────────────────────
 
@@ -82,12 +101,13 @@ class ConnectionProvider extends ChangeNotifier {
     final host = prefs.getString(_prefHost);
     final port = prefs.getInt(_prefPort) ?? 9090;
     final pin = prefs.getString(_prefPin);
+    final secure = prefs.getBool(_prefSecure) ?? false;
     final deviceId =
         prefs.getString(_prefDeviceId) ?? 'flutter-unknown';
 
     if (host == null || pin == null) return false;
 
-    await connect(host: host, port: port, pin: pin, deviceId: deviceId);
+    await connect(host: host, port: port, pin: pin, deviceId: deviceId, secure: secure);
     return true;
   }
 
@@ -96,6 +116,7 @@ class ConnectionProvider extends ChangeNotifier {
     required int port,
     required String pin,
     required String deviceId,
+    bool secure = false,
   }) async {
     _lastError = null;
     // Save credentials
@@ -104,12 +125,14 @@ class ConnectionProvider extends ChangeNotifier {
     await prefs.setInt(_prefPort, port);
     await prefs.setString(_prefPin, pin);
     await prefs.setString(_prefDeviceId, deviceId);
+    await prefs.setBool(_prefSecure, secure);
 
     await _wsService.connect(
       host: host,
       port: port,
       pin: pin,
       deviceId: deviceId,
+      secure: secure,
     );
     notifyListeners();
   }
@@ -117,6 +140,9 @@ class ConnectionProvider extends ChangeNotifier {
   void disconnect() {
     _wsService.disconnect();
     _businessAssistantEnabled = false;
+    _isWholesaleMode = false;
+    _selectedCustomerName = '';
+    _selectedCustomerType = '';
     _resetRoleToLeastPrivilege();
     notifyListeners();
   }
@@ -126,8 +152,19 @@ class ConnectionProvider extends ChangeNotifier {
   void _onMessage(WsMessage msg) {
     if (msg.type == WsMessageType.pairOk) {
       _businessAssistantEnabled = msg.payload['businessAssistantEnabled'] == true;
+      if (msg.payload.containsKey('isPharmacy')) {
+        _isPharmacy = msg.payload['isPharmacy'] == true;
+      }
       _applyRolePayload(msg.payload);
       notifyListeners();
+    } else if (msg.type == WsMessageType.cartState) {
+      if (msg.payload.containsKey('isPharmacy')) {
+        final next = msg.payload['isPharmacy'] == true;
+        if (next != _isPharmacy) {
+          _isPharmacy = next;
+          notifyListeners();
+        }
+      }
     } else if (msg.type == WsMessageType.sessionUpdate) {
       // Desktop user logged in or out while mobile is paired
       _applyRolePayload(msg.payload);
@@ -151,6 +188,19 @@ class ConnectionProvider extends ChangeNotifier {
     } else if (msg.type == WsMessageType.catalogSync) {
       // Save catalog items to local SQLite so offline search works
       _saveCatalog(msg);
+    } else if (msg.type == WsMessageType.customerSelected) {
+      // Desktop has selected or cleared a customer — update wholesale mode
+      final isWholesale = msg.payload['isWholesale'] == true;
+      final name = msg.payload['customerName'] as String? ?? '';
+      final type = msg.payload['customerType'] as String? ?? '';
+      if (_isWholesaleMode != isWholesale ||
+          _selectedCustomerName != name ||
+          _selectedCustomerType != type) {
+        _isWholesaleMode = isWholesale;
+        _selectedCustomerName = name;
+        _selectedCustomerType = type;
+        notifyListeners();
+      }
     }
   }
 

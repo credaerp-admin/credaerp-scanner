@@ -8,6 +8,8 @@ import '../models/ws_message.dart';
 import '../services/websocket_service.dart';
 
 class CartProvider extends ChangeNotifier {
+  static const int maxCartItemQuantity = 9999;
+
   final WebSocketService _wsService;
 
   List<CartItem> _items = [];
@@ -23,6 +25,8 @@ class CartProvider extends ChangeNotifier {
   String? _lastAdvanceOrderNo;
   double? _lastAdvanceAmountPaid;
   double? _lastBalanceDue;
+  String? _lastQuotationNo;
+  String? _lastQuotationType;
   String? get lastReceiptText => _lastReceiptText;
   String? get lastPdfBase64 => _lastPdfBase64;
   String? get lastCustomerName => _lastCustomerName;
@@ -31,6 +35,8 @@ class CartProvider extends ChangeNotifier {
   String? get lastAdvanceOrderNo => _lastAdvanceOrderNo;
   double? get lastAdvanceAmountPaid => _lastAdvanceAmountPaid;
   double? get lastBalanceDue => _lastBalanceDue;
+  String? get lastQuotationNo => _lastQuotationNo;
+  String? get lastQuotationType => _lastQuotationType;
 
   CartProvider({required WebSocketService wsService}) : _wsService = wsService {
     _msgSub = _wsService.messageStream.listen(_onMessage);
@@ -86,6 +92,15 @@ class CartProvider extends ChangeNotifier {
         _lastCustomerPhone = msg.getString('customerPhone');
         _lastWhatsappMessage = msg.getString('whatsappMessage');
         notifyListeners();
+      case WsMessageType.quotationSaved:
+        _lastQuotationNo = msg.getString('quotationNo');
+        _lastQuotationType = msg.getString('quotationType') ?? 'QUOTATION';
+        _lastReceiptText = msg.getString('receiptText');
+        _lastPdfBase64 = msg.getString('pdfBase64');
+        _lastCustomerName = msg.getString('customerName');
+        _lastCustomerPhone = msg.getString('customerPhone');
+        _lastWhatsappMessage = msg.getString('whatsappMessage');
+        notifyListeners();
       case WsMessageType.error:
         _lastError = msg.getString('message') ?? 'Unknown error';
         notifyListeners();
@@ -123,19 +138,28 @@ class CartProvider extends ChangeNotifier {
     final packs = (msg.payload['qty'] as num?)?.toInt() ?? 1;
     final packCount = (msg.payload['packCount'] as num?)?.toInt() ?? 1;
     final totalUnits = packs * (packCount > 0 ? packCount : 1);
-    final index = _items.indexWhere((item) => item.barcode == barcode);
+    final variantId = (msg.payload['variantId'] as num?)?.toInt();
+    final variantName = msg.getString('variantName');
+    final tagMrp = msg.getDouble('tagMrp') ?? 0.0;
+    final index = _items.indexWhere((item) =>
+        item.barcode == barcode &&
+        (variantId == null || item.variantId == variantId));
     if (index >= 0) {
       final current = _items[index];
-      final nextQuantity = current.quantity + totalUnits;
+      final rawNext = current.quantity + totalUnits;
+      final nextQuantity = rawNext > maxCartItemQuantity ? maxCartItemQuantity : rawNext;
       _items[index] = CartItem(
         barcode: current.barcode,
         name: current.name,
         quantity: nextQuantity,
         unitPrice: current.unitPrice,
+        tagMrp: current.tagMrp,
         discountPercent: current.discountPercent,
         backendLineTotal: msg.getDouble('lineTotal') ?? 0.0,
         packSize: current.packSize,
         allowLooseSale: current.allowLooseSale,
+        variantId: current.variantId,
+        variantName: current.variantName,
       );
     } else {
       _items.add(CartItem(
@@ -143,9 +167,12 @@ class CartProvider extends ChangeNotifier {
         name: msg.getString('itemName') ?? 'Unknown item',
         quantity: totalUnits,
         unitPrice: msg.getDouble('mrp') ?? 0.0,
+        tagMrp: tagMrp,
         backendLineTotal: msg.getDouble('lineTotal') ?? 0.0,
         packSize: packCount > 0 ? packCount : 1,
         allowLooseSale: msg.payload['allowLooseSale'] == true,
+        variantId: variantId,
+        variantName: variantName,
       ));
     }
     // ITEM_FOUND is intentionally optimistic. Keep the footer useful even
@@ -155,10 +182,12 @@ class CartProvider extends ChangeNotifier {
   }
 
   /// Optimistically removes an item from local state and sends to desktop.
-  void removeItem(String barcode) {
-    _items.removeWhere((i) => i.barcode == barcode);
+  void removeItem(String barcode, {int? variantId}) {
+    _items.removeWhere((i) =>
+        i.barcode == barcode &&
+        (variantId == null || i.variantId == variantId));
     _grandTotal = _items.fold(0.0, (sum, item) => sum + item.lineTotal);
-    _wsService.sendRemoveItem(barcode);
+    _wsService.sendRemoveItem(barcode, variantId: variantId);
     notifyListeners();
   }
 
@@ -171,26 +200,62 @@ class CartProvider extends ChangeNotifier {
   }
 
   /// Updates item discount and syncs with desktop
-  void updateItemDiscount(String barcode, double discountPercent) {
-    final idx = _items.indexWhere((i) => i.barcode == barcode);
+  void updateItemDiscount(String barcode, double discountPercent, {int? variantId}) {
+    final idx = _items.indexWhere((i) =>
+        i.barcode == barcode &&
+        (variantId == null || i.variantId == variantId));
     if (idx != -1) {
       _items[idx].discountPercent = discountPercent;
-      _wsService.sendMessage({
+      final payload = <String, dynamic>{
         'type': 'UPDATE_DISCOUNT',
         'barcode': barcode,
         'discountPercent': discountPercent,
-      });
+      };
+      if (variantId != null && variantId > 0) payload['variantId'] = variantId;
+      _wsService.sendMessage(payload);
       notifyListeners();
     }
   }
 
-  /// Updates item quantity and syncs with desktop
-  void updateItemQuantity(String barcode, int qty) {
-    if (qty <= 0) {
-      removeItem(barcode);
-      return;
+  /// Updates discount for all items and syncs with desktop
+  void updateAllItemsDiscount(double discountPercent) {
+    if (_items.isEmpty) return;
+    for (int i = 0; i < _items.length; i++) {
+      final current = _items[i];
+      _items[i] = CartItem(
+        barcode: current.barcode,
+        name: current.name,
+        quantity: current.quantity,
+        unitPrice: current.unitPrice,
+        tagMrp: current.tagMrp,
+        discountPercent: discountPercent,
+        backendLineTotal: 0.0,
+        packSize: current.packSize,
+        allowLooseSale: current.allowLooseSale,
+        variantId: current.variantId,
+        variantName: current.variantName,
+      );
     }
-    final idx = _items.indexWhere((i) => i.barcode == barcode);
+    _wsService.sendMessage({
+      'type': 'UPDATE_ALL_DISCOUNTS',
+      'discountPercent': discountPercent,
+    });
+    _grandTotal = _items.fold(0.0, (sum, item) => sum + item.lineTotal);
+    notifyListeners();
+  }
+
+  /// Updates item quantity and syncs with desktop. Returns false if max limit exceeded.
+  bool updateItemQuantity(String barcode, int qty, {int? variantId}) {
+    if (qty <= 0) {
+      removeItem(barcode, variantId: variantId);
+      return true;
+    }
+    if (qty > maxCartItemQuantity) {
+      return false;
+    }
+    final idx = _items.indexWhere((i) =>
+        i.barcode == barcode &&
+        (variantId == null || i.variantId == variantId));
     if (idx != -1) {
       final current = _items[idx];
       // Clear the old server line total so the UI recalculates immediately.
@@ -201,21 +266,28 @@ class CartProvider extends ChangeNotifier {
         name: current.name,
         quantity: qty,
         unitPrice: current.unitPrice,
+        tagMrp: current.tagMrp,
         discountPercent: current.discountPercent,
         backendLineTotal: 0.0,
         packSize: current.packSize,
         allowLooseSale: current.allowLooseSale,
+        variantId: current.variantId,
+        variantName: current.variantName,
       );
-      _wsService.sendMessage({
+      final payload = <String, dynamic>{
         'type': 'UPDATE_QTY',
         'barcode': barcode,
         // Cart quantity is displayed in total sellable units. The desktop
         // converts this back to package + loose quantities using pack size.
         'totalUnits': qty,
-      });
+      };
+      if (variantId != null && variantId > 0) payload['variantId'] = variantId;
+      _wsService.sendMessage(payload);
       _grandTotal = _items.fold(0.0, (sum, item) => sum + item.lineTotal);
       notifyListeners();
+      return true;
     }
+    return false;
   }
 
   void clearLastInvoice() {
@@ -238,6 +310,35 @@ class CartProvider extends ChangeNotifier {
     _lastCustomerPhone = null;
     _lastWhatsappMessage = null;
     notifyListeners();
+  }
+
+  void clearLastQuotation() {
+    _lastQuotationNo = null;
+    _lastQuotationType = null;
+    _lastReceiptText = null;
+    _lastPdfBase64 = null;
+    _lastCustomerName = null;
+    _lastCustomerPhone = null;
+    _lastWhatsappMessage = null;
+    notifyListeners();
+  }
+
+  /// Sends a request to save the active cart as a Quotation or Proforma Invoice.
+  void sendSaveQuotation({
+    String type = 'QUOTATION',
+    String? customerPhone,
+    String? customerName,
+    String? customerGstin,
+    String? notes,
+  }) {
+    _wsService.sendMessage({
+      'type': 'SAVE_QUOTATION',
+      'quotationType': type,
+      if (customerPhone != null && customerPhone.isNotEmpty) 'customerPhone': customerPhone,
+      if (customerName != null && customerName.isNotEmpty) 'customerName': customerName,
+      if (customerGstin != null && customerGstin.isNotEmpty) 'customerGstin': customerGstin,
+      if (notes != null && notes.isNotEmpty) 'notes': notes,
+    });
   }
 
   /// Confirms that the mobile user has seen the generated bill. The desktop

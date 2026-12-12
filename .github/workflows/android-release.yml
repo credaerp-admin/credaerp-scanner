@@ -109,12 +109,27 @@ jobs:
 
       - name: Verify APK signature
         shell: bash
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
           set -euo pipefail
           APK="build/app/outputs/flutter-apk/app-release.apk"
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
           test -x "$APKSIGNER"
           "$APKSIGNER" verify --verbose "$APK"
+          MANIFEST=$(find build/app/intermediates -path '*merged_manifests*release*AndroidManifest.xml' -type f -print -quit)
+          test -n "$MANIFEST"
+          grep -q 'android.permission.CAMERA' "$MANIFEST"
+          ! grep -q 'android:usesCleartextTraffic="true"' "$MANIFEST"
+          EXPECTED_CERT=$(keytool -list -v -keystore android/credaerp-upload.jks \
+            -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" |
+            awk -F': ' '/^[[:space:]]*SHA256:/{print $2; exit}')
+          ACTUAL_CERT=$("$APKSIGNER" verify --print-certs "$APK" |
+            awk -F': ' '/SHA-256 digest:/{print $2; exit}')
+          normalize_cert() { printf '%s' "$1" | tr -d ':[:space:]' | tr '[:lower:]' '[:upper:]'; }
+          test -n "$EXPECTED_CERT" && test -n "$ACTUAL_CERT"
+          test "$(normalize_cert "$EXPECTED_CERT")" = "$(normalize_cert "$ACTUAL_CERT")"
 
       - name: Prepare release assets
         shell: bash

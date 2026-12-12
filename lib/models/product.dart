@@ -5,6 +5,8 @@ class Product {
   final String barcode;
   final String name;
   final double mrp;
+  final double sellingRate;
+  final double? wholesaleRate;
   final double taxPercent;
   final String unitCode;
   final String category;
@@ -18,6 +20,8 @@ class Product {
     required this.barcode,
     required this.name,
     required this.mrp,
+    this.sellingRate = 0.0,
+    this.wholesaleRate,
     required this.taxPercent,
     this.unitCode = '',
     this.category = '',
@@ -28,10 +32,23 @@ class Product {
     this.packingDisplayStr = '',
   });
 
+  /// Returns the effective display price for this product.
+  /// - Wholesale customer + wholesaleRate set → wholesaleRate
+  /// - Retail/Pharmacy → sellingRate (if set), else MRP
+  double effectivePrice(bool isPharmacy, {bool isWholesale = false}) {
+    if (isWholesale && wholesaleRate != null && wholesaleRate! > 0) {
+      return wholesaleRate!;
+    }
+    if (!isPharmacy && sellingRate > 0) return sellingRate;
+    return mrp;
+  }
+
   factory Product.fromJson(Map<String, dynamic> json) => Product(
         barcode: json['barcode'] as String? ?? '',
         name: json['name'] as String? ?? 'Unknown',
         mrp: double.tryParse(json['mrp']?.toString() ?? '0') ?? 0.0,
+        sellingRate: double.tryParse(json['sellingRate']?.toString() ?? '0') ?? 0.0,
+        wholesaleRate: double.tryParse(json['wholesaleRate']?.toString() ?? '') ,
         taxPercent: double.tryParse(json['taxPercent']?.toString() ?? '0') ?? 0.0,
         unitCode: json['unitCode'] as String? ?? '',
         category: json['category'] as String? ?? '',
@@ -52,6 +69,8 @@ class Product {
         barcode: row['barcode'] as String,
         name: row['name'] as String,
         mrp: (row['mrp'] as num).toDouble(),
+        sellingRate: (row['selling_rate'] as num?)?.toDouble() ?? 0.0,
+        wholesaleRate: (row['wholesale_rate'] as num?)?.toDouble(),
         taxPercent: (row['tax_percent'] as num).toDouble(),
         unitCode: row['unit_code'] as String? ?? '',
         category: row['category'] as String? ?? '',
@@ -68,6 +87,8 @@ class Product {
         'barcode': barcode,
         'name': name,
         'mrp': mrp,
+        'selling_rate': sellingRate,
+        'wholesale_rate': wholesaleRate,
         'tax_percent': taxPercent,
         'unit_code': unitCode,
         'category': category,

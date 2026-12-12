@@ -7,8 +7,12 @@ import 'package:flutter/services.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:provider/provider.dart';
 import '../app_theme.dart';
+import '../models/product.dart';
+import '../models/ws_message.dart';
 import '../providers/connection_provider.dart';
 import '../providers/scanner_provider.dart';
+import '../services/websocket_service.dart';
+import '../widgets/variant_picker_sheet.dart';
 
 class ScannerScreen extends StatefulWidget {
   final bool isActive;
@@ -29,7 +33,11 @@ class _ScannerScreenState extends State<ScannerScreen>
 
   bool _torchOn = false;
   bool _scanCooldown = false; // Prevent double-scan
+  bool _itemBarcodeMode = false;
+  bool _procurementBarcodeMode = false;
+  bool _variantSheetOpen = false;
   Timer? _cooldownTimer;
+  StreamSubscription<WsMessage>? _wsSub;
 
   final TextEditingController _manualCtrl = TextEditingController();
 
@@ -37,6 +45,7 @@ class _ScannerScreenState extends State<ScannerScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _wsSub = context.read<WebSocketService>().messageStream.listen(_onWsMessage);
     // IndexedStack keeps this screen mounted even when another tab is shown.
     // Start the camera only when the Scanner tab is the active tab.
     if (widget.isActive) {
@@ -44,6 +53,37 @@ class _ScannerScreenState extends State<ScannerScreen>
         if (mounted && widget.isActive) _scannerCtrl.start();
       });
     }
+  }
+
+  void _onWsMessage(WsMessage msg) {
+    if (msg.type != WsMessageType.variantSelectionRequired) return;
+    if (!mounted || !widget.isActive || _variantSheetOpen) return;
+    final itemJson = msg.payload['item'];
+    final rawVariants = msg.payload['variants'];
+    if (itemJson is! Map<String, dynamic> || rawVariants is! List) return;
+
+    final product = Product.fromJson(itemJson);
+    final variants = rawVariants
+        .whereType<Map<String, dynamic>>()
+        .map(VariantItemInfo.fromJson)
+        .toList();
+    if (variants.isEmpty) return;
+
+    _variantSheetOpen = true;
+    VariantPickerSheet.show(
+      context: context,
+      product: product,
+      variants: variants,
+      onSelectVariant: (variant, selectedQty) {
+        context.read<ScannerProvider>().processScan(
+              product.barcode,
+              qty: selectedQty,
+              variantId: variant.id,
+            );
+      },
+    ).whenComplete(() {
+      _variantSheetOpen = false;
+    });
   }
 
   @override
@@ -60,6 +100,7 @@ class _ScannerScreenState extends State<ScannerScreen>
 
   @override
   void dispose() {
+    _wsSub?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _scannerCtrl.dispose();
     _cooldownTimer?.cancel();
@@ -101,7 +142,13 @@ class _ScannerScreenState extends State<ScannerScreen>
     HapticFeedback.mediumImpact();
 
     final provider = context.read<ScannerProvider>();
-    provider.processScan(barcode, qty: qty);
+    if (_itemBarcodeMode) {
+      provider.sendBarcodeToItemForm(barcode);
+    } else if (_procurementBarcodeMode) {
+      provider.sendBarcodeToProcurement(barcode);
+    } else {
+      provider.processScan(barcode, qty: qty);
+    }
   }
 
   void _onManualSubmit() {
@@ -165,6 +212,29 @@ class _ScannerScreenState extends State<ScannerScreen>
                     isConnecting: connProvider.isConnecting,
                   ),
                   const Spacer(),
+                  IconButton(
+                    tooltip: _itemBarcodeMode
+                        ? 'Sending scans to desktop item form'
+                        : 'Send scans to desktop item form',
+                    icon: Icon(
+                      Icons.input_rounded,
+                      color: _itemBarcodeMode ? Colors.lightGreenAccent : Colors.white,
+                    ),
+                    onPressed: () => setState(() => _itemBarcodeMode = !_itemBarcodeMode),
+                  ),
+                  IconButton(
+                    tooltip: _procurementBarcodeMode
+                        ? 'Sending scans to desktop procurement'
+                        : 'Send scans to desktop procurement',
+                    icon: Icon(
+                      Icons.inventory_2_rounded,
+                      color: _procurementBarcodeMode ? Colors.orangeAccent : Colors.white,
+                    ),
+                    onPressed: () => setState(() {
+                      _procurementBarcodeMode = !_procurementBarcodeMode;
+                      if (_procurementBarcodeMode) _itemBarcodeMode = false;
+                    }),
+                  ),
                   // Torch toggle
                   IconButton(
                     icon: Icon(
@@ -180,6 +250,24 @@ class _ScannerScreenState extends State<ScannerScreen>
               ),
             ),
           ),
+          if (_itemBarcodeMode)
+            Positioned(
+              top: MediaQuery.of(context).padding.top + 56,
+              left: 16,
+              right: 16,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: Colors.green.shade900.withValues(alpha: 0.9),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Text(
+                  'Item form mode: scans fill the desktop Barcode / SKU field',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.white, fontSize: 12),
+                ),
+              ),
+            ),
 
           // ── Fast Scan Toast ──────────────────────────────────────────────
           if (scanProvider.lastScan != null)
@@ -233,6 +321,24 @@ class _ScannerScreenState extends State<ScannerScreen>
               ),
             ),
           ),
+          if (_procurementBarcodeMode)
+            Positioned(
+              top: MediaQuery.of(context).padding.top + 56,
+              left: 16,
+              right: 16,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: Colors.deepOrange.shade900.withValues(alpha: 0.9),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Text(
+                  'Procurement mode: scans select items in the desktop purchase screen',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.white, fontSize: 12),
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -252,6 +358,8 @@ class _ScanToast extends StatelessWidget {
     final isDisconnected = lastScan.result == ScanResult.disconnected;
     final isShiftClosed = lastScan.result == ScanResult.shiftClosed;
     final isError = lastScan.result == ScanResult.error;
+    final isSentToItemForm = lastScan.result == ScanResult.sentToItemForm;
+    final isSentToProcurement = lastScan.result == ScanResult.sentToProcurement;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -267,6 +375,10 @@ class _ScanToast extends StatelessWidget {
           else if (isNotFound)
             const Icon(Icons.warning_amber_rounded,
                 color: AppTheme.warning, size: 28)
+          else if (isSentToItemForm)
+            const Icon(Icons.check_circle, color: AppTheme.success, size: 28)
+          else if (isSentToProcurement)
+            const Icon(Icons.check_circle, color: AppTheme.success, size: 28)
           else if (isDisconnected || isShiftClosed || isError)
             const Icon(Icons.error_outline, color: AppTheme.error, size: 28),
           const SizedBox(width: 12),
@@ -280,7 +392,7 @@ class _ScanToast extends StatelessWidget {
                       style: const TextStyle(
                           fontWeight: FontWeight.bold, fontSize: 15)),
                   Text(
-                      '₹${lastScan.product!.mrp.toStringAsFixed(2)} | Qty: ${lastScan.qty}',
+                      '₹${lastScan.product!.effectivePrice(context.read<ConnectionProvider>().isPharmacy).toStringAsFixed(2)} | Qty: ${lastScan.qty}',
                       style: const TextStyle(
                           color: AppTheme.primary, fontSize: 13)),
                   const SizedBox(height: 4),
@@ -289,6 +401,11 @@ class _ScanToast extends StatelessWidget {
                           color: AppTheme.textMuted,
                           fontSize: 11,
                           fontStyle: FontStyle.italic)),
+                ] else if (isSentToItemForm) ...[
+                  const Text('Barcode sent to desktop',
+                      style: TextStyle(fontWeight: FontWeight.bold)),
+                  Text(lastScan.barcode,
+                      style: const TextStyle(color: AppTheme.textMuted, fontSize: 12)),
                 ] else if (isNotFound) ...[
                   const Text('Item Not Found',
                       style: TextStyle(fontWeight: FontWeight.bold)),

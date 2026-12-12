@@ -1,0 +1,6 @@
+# Copy this file to android/key.properties and replace every value.
+# Never commit android/key.properties or the keystore.
+storeFile=/absolute/path/to/credaerp-upload-key.jks
+storePassword=CHANGE_ME
+keyAlias=credaerp
+keyPassword=CHANGE_ME

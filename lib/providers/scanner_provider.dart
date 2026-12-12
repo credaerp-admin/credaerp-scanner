@@ -7,7 +7,7 @@ import '../models/product.dart';
 import '../models/ws_message.dart';
 import '../services/websocket_service.dart';
 
-enum ScanResult { found, notFound, disconnected, none, shiftClosed, error }
+enum ScanResult { found, notFound, disconnected, none, shiftClosed, error, sentToItemForm, sentToProcurement }
 
 class LastScanInfo {
   final String barcode;
@@ -42,7 +42,7 @@ class ScannerProvider extends ChangeNotifier {
   // ── Scan Entry Point ─────────────────────────────────────────────────────
 
   /// Called when the camera detects a barcode.
-  Future<void> processScan(String barcode, {int qty = 1, String? batchNo, int looseQty = 0}) async {
+  Future<void> processScan(String barcode, {int qty = 1, String? batchNo, int looseQty = 0, int? variantId}) async {
     if (_isProcessing) return;
     _isProcessing = true;
     notifyListeners();
@@ -62,7 +62,7 @@ class ScannerProvider extends ChangeNotifier {
       }
 
       // Scans are accepted only while the desktop POS is connected.
-      _ws.sendScan(barcode, qty, batchNo: batchNo, looseQty: looseQty);
+      _ws.sendScan(barcode, qty, batchNo: batchNo, looseQty: looseQty, variantId: variantId);
       // Result will arrive via ITEM_FOUND / ITEM_NOT_FOUND message.
     } finally {
       _isProcessing = false;
@@ -70,17 +70,50 @@ class ScannerProvider extends ChangeNotifier {
     }
   }
 
+  Future<void> sendBarcodeToItemForm(String barcode) async {
+    if (!_ws.isConnected) {
+      _lastScan = LastScanInfo(
+        barcode: barcode,
+        result: ScanResult.disconnected,
+        qty: 0,
+        errorMessage: 'Desktop POS is not connected. Connect to the POS before scanning.',
+      );
+      notifyListeners();
+      _scheduleClear();
+      return;
+    }
+    _ws.sendBarcodeToItemForm(barcode);
+  }
+
+  Future<void> sendBarcodeToProcurement(String barcode) async {
+    if (!_ws.isConnected) {
+      _lastScan = LastScanInfo(
+        barcode: barcode,
+        result: ScanResult.disconnected,
+        qty: 0,
+        errorMessage: 'Desktop POS is not connected. Connect to the POS before scanning.',
+      );
+      notifyListeners();
+      _scheduleClear();
+      return;
+    }
+    _ws.sendBarcodeToProcurement(barcode);
+  }
+
   Timer? _clearTimer;
 
   void _onMessage(WsMessage msg) {
     switch (msg.type) {
       case WsMessageType.itemFound:
+        final effectiveRate = msg.getDouble('mrp') ?? 0.0;
+        final tagMrp = msg.getDouble('tagMrp') ?? effectiveRate;
         _lastScan = LastScanInfo(
           barcode: msg.getString('barcode') ?? '',
           product: Product(
             barcode: msg.getString('barcode') ?? '',
             name: msg.getString('itemName') ?? 'Unknown',
-            mrp: msg.getDouble('mrp') ?? 0.0,
+            mrp: tagMrp > 0 ? tagMrp : effectiveRate,
+            sellingRate: effectiveRate,
             taxPercent: 0.0,
           ),
           result: ScanResult.found,
@@ -110,6 +143,22 @@ class ScannerProvider extends ChangeNotifier {
           result: ScanResult.error,
           qty: 0,
           errorMessage: msg.getString('message') ?? 'Unknown error',
+        );
+        _scheduleClear();
+        notifyListeners();
+      case WsMessageType.itemBarcodeAccepted:
+        _lastScan = LastScanInfo(
+          barcode: msg.getString('barcode') ?? '',
+          result: ScanResult.sentToItemForm,
+          qty: 0,
+        );
+        _scheduleClear();
+        notifyListeners();
+      case WsMessageType.procurementBarcodeAccepted:
+        _lastScan = LastScanInfo(
+          barcode: msg.getString('barcode') ?? '',
+          result: ScanResult.sentToProcurement,
+          qty: 0,
         );
         _scheduleClear();
         notifyListeners();

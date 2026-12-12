@@ -38,10 +38,15 @@ class _BusinessChatScreenState extends State<BusinessChatScreen> {
 
   /// Greeting text — omits profit/supplier mentions for Cashier roles.
   String _buildGreeting(ConnectionProvider conn) {
+    final isPharma = conn.isPharmacy;
     if (conn.canViewProfits) {
-      return 'Namaste / Nomoshkar 👋\nAsk about sales, stock, medicine location, fast-moving items, reorder quantity, customers, vendors, profit, expiry, invoices, or GST. Type with English letters only.';
+      return isPharma
+          ? 'Namaste / Nomoshkar 👋\nAsk about sales, stock, medicine location, fast-moving items, reorder quantity, customers, vendors, profit, expiry, invoices, or GST. Type with English letters only.'
+          : 'Namaste / Nomoshkar 👋\nAsk about sales, stock, rack location, fast-moving items, reorder quantity, customers, vendors, profit, invoices, or GST. Type with English letters only.';
     } else {
-      return 'Namaste / Nomoshkar 👋\nAsk about medicine stock, location, generic substitutes, low stock items, today\'s sales, or customer details. Type with English letters only.';
+      return isPharma
+          ? 'Namaste / Nomoshkar 👋\nAsk about medicine stock, location, generic substitutes, low stock items, today\'s sales, or customer details. Type with English letters only.'
+          : 'Namaste / Nomoshkar 👋\nAsk about item stock, rack location, sizes/variants, low stock items, today\'s sales, or customer details. Type with English letters only.';
     }
   }
 
@@ -80,11 +85,16 @@ class _BusinessChatScreenState extends State<BusinessChatScreen> {
 
   String _offlineAnswer(String question, ConnectionProvider conn) {
     final q = question.toLowerCase();
+    final isPharma = conn.isPharmacy;
     if (q == 'hi' || q == 'hello' || q == 'hey' || q == 'namaste' || q == 'nomoshkar') {
       if (conn.canViewProfits) {
-        return 'Hello. I can help with sales, stock, medicine location, fast-moving items, reorder quantity, customers, suppliers, expiry, invoices, GST, profit, and POS workflow. Connect to the desktop POS for live business figures.';
+        return isPharma
+            ? 'Hello. I can help with sales, stock, medicine location, fast-moving items, reorder quantity, customers, suppliers, expiry, invoices, GST, profit, and POS workflow. Connect to the desktop POS for live business figures.'
+            : 'Hello. I can help with sales, stock, rack location, fast-moving items, reorder quantity, customers, suppliers, invoices, GST, profit, and POS workflow. Connect to the desktop POS for live business figures.';
       } else {
-        return 'Hello. I can help with medicine stock, location, generic substitutes, low stock items, and sales totals. Connect to the desktop POS for live figures.';
+        return isPharma
+            ? 'Hello. I can help with medicine stock, location, generic substitutes, low stock items, and sales totals. Connect to the desktop POS for live figures.'
+            : 'Hello. I can help with item stock, rack location, sizes/variants, low stock items, and sales totals. Connect to the desktop POS for live figures.';
       }
     }
     if (q.contains('help') || q.contains('kya kar') || q.contains('ki korte')) {
@@ -105,26 +115,43 @@ class _BusinessChatScreenState extends State<BusinessChatScreen> {
   @override
   Widget build(BuildContext context) {
     final connection = context.watch<ConnectionProvider>();
+    final isPharma = connection.isPharmacy;
 
     // Prompt chips are role-aware — Cashiers only see operational queries.
     final chips = connection.canViewProfits
-        ? [
-            'Aaj ka sale koto?',
-            'Ei masher profit?',
-            'Low stock kaun sa hai?',
-            'Which medicine is moving fast?',
-            'What medicine should I order?',
-            'Where is Januvia?',
-            'Ei masher bikri koto?',
-          ]
-        : [
-            'Aaj ka sale koto?',
-            'Low stock kaun sa hai?',
-            'Paracetamol stock koto?',
-            'Substitute of Dolo 650?',
-            'Where is Januvia?',
-            'Cash UPI Card today?',
-          ];
+        ? (isPharma
+            ? [
+                'Aaj ka sale koto?',
+                'Ei masher profit?',
+                'Low stock kaun sa hai?',
+                'Which medicine is moving fast?',
+                'What medicine should I order?',
+                'Where is Januvia?',
+                'Ei masher bikri koto?',
+              ]
+            : [
+                'Aaj ka sale koto?',
+                'Ei masher profit?',
+                'Low stock kaun sa hai?',
+                'Which item is moving fast?',
+                'What items should I reorder?',
+                'Ei masher bikri koto?',
+              ])
+        : (isPharma
+            ? [
+                'Aaj ka sale koto?',
+                'Low stock kaun sa hai?',
+                'Paracetamol stock koto?',
+                'Substitute of Dolo 650?',
+                'Where is Januvia?',
+                'Cash UPI Card today?',
+              ]
+            : [
+                'Aaj ka sale koto?',
+                'Low stock kaun sa hai?',
+                'Which item is moving fast?',
+                'Cash UPI Card today?',
+              ]);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Business Assistant'), actions: [

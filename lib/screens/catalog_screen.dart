@@ -16,6 +16,7 @@ import '../models/ws_message.dart';
 import '../widgets/interactive_item_button.dart';
 import '../widgets/floating_order_bar.dart';
 import '../widgets/medicine_action_sheet.dart';
+import '../widgets/variant_picker_sheet.dart';
 
 String _formatExpiry(dynamic value) {
   final raw = value?.toString().trim() ?? '';
@@ -137,15 +138,21 @@ class _CatalogScreenState extends State<CatalogScreen> {
     return true;
   }
 
-  void _addToCart(Product product, {int packs = 1, String? batchNo}) {
+  void _addToCart(Product product, {int packs = 1, String? batchNo, int? variantId, String? variantLabel}) {
     if (!_ensureOnline()) return;
-    context.read<ScannerProvider>().processScan(product.barcode, qty: packs, batchNo: batchNo);
+    context.read<ScannerProvider>().processScan(
+      product.barcode,
+      qty: packs,
+      batchNo: batchNo,
+      variantId: variantId,
+    );
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    final detail = variantLabel != null
+        ? ' ($variantLabel)'
+        : (batchNo != null && batchNo.isNotEmpty ? ' (Batch $batchNo)' : '');
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(batchNo == null || batchNo.isEmpty
-            ? 'Added $packs pack(s) to POS cart: ${product.name}'
-            : 'Added $packs pack(s) to POS cart: ${product.name} (Batch $batchNo)'),
+        content: Text('Added $packs unit(s) to POS cart: ${product.name}$detail'),
         backgroundColor: AppTheme.success,
         duration: const Duration(seconds: 3),
         behavior: SnackBarBehavior.floating,
@@ -219,10 +226,10 @@ class _CatalogScreenState extends State<CatalogScreen> {
           borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (bCtx) => _StockCheckBottomSheet(
         product: product,
-        onAddToCart: (batchNo) {
+        onAddToCart: (batchNo, {int? variantId, String? variantLabel, int? packs}) {
           if (!_ensureOnline()) return;
           Navigator.pop(bCtx);
-          _addToCart(product, batchNo: batchNo);
+          _addToCart(product, packs: packs ?? 1, batchNo: batchNo, variantId: variantId, variantLabel: variantLabel);
         },
         onAddToAdvanceOrder: (p) {
           if (!_ensureOnline()) return;
@@ -255,22 +262,38 @@ class _CatalogScreenState extends State<CatalogScreen> {
             )
           : null,
       appBar: AppBar(
-        title: const Text('Medicine Catalog'),
+        title: Text(context.watch<ConnectionProvider>().isPharmacy ? 'Medicine Catalog' : 'Product Catalog'),
         bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(104),
+          preferredSize: Size.fromHeight(conn.isWholesaleMode && !conn.isPharmacy ? 140 : 104),
           child: Column(
             children: [
+              // ── Wholesale Mode Banner ─────────────────────────────────
+              if (conn.isWholesaleMode && !conn.isPharmacy)
+                Container(
+                  width: double.infinity,
+                  color: const Color(0xFF0D9488),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                  child: Text(
+                    '🏭 Wholesale Mode${conn.selectedCustomerName.isNotEmpty ? ' — ${conn.selectedCustomerName}' : ''} · Wholesale prices shown',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
               // Search input
               Padding(
                 padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
                 child: ValueListenableBuilder<TextEditingValue>(
                   valueListenable: _searchCtrl,
                   builder: (context, value, child) {
+                    final isPharma = context.read<ConnectionProvider>().isPharmacy;
                     return TextField(
                       controller: _searchCtrl,
                       style: const TextStyle(color: AppTheme.textMain, fontSize: 14),
                       decoration: InputDecoration(
-                        hintText: 'Search medicine name or barcode…',
+                        hintText: isPharma ? 'Search medicine name or barcode…' : 'Search product name, SKU or barcode…',
                         prefixIcon: const Icon(Icons.search, size: 20),
                         suffixIcon: value.text.isNotEmpty
                             ? IconButton(
@@ -342,10 +365,12 @@ class _CatalogScreenState extends State<CatalogScreen> {
                         ),
                       ),
                       const SizedBox(height: 8),
-                      const Text(
-                        'Connect to the desktop POS to view live store inventory, batch stock, and verified pack sizes.',
+                      Text(
+                        context.watch<ConnectionProvider>().isPharmacy
+                            ? 'Connect to the desktop POS to view live store inventory, batch stock, and verified pack sizes.'
+                            : 'Connect to the desktop POS to view live store inventory, variant stock, and pricing.',
                         textAlign: TextAlign.center,
-                        style: TextStyle(
+                        style: const TextStyle(
                           fontSize: 13,
                           color: AppTheme.textMuted,
                           height: 1.4,
@@ -380,7 +405,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    'Showing ${_displayedProducts.length} medicines',
+                    'Showing ${_displayedProducts.length} ${context.watch<ConnectionProvider>().isPharmacy ? 'medicines' : 'items'}',
                     style: const TextStyle(fontSize: 12, color: AppTheme.textMuted),
                   ),
                   Text(
@@ -410,7 +435,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                               Text(
                                 _searchCtrl.text.isEmpty
                                     ? (_filter == CatalogFilter.outOfStock
-                                        ? 'No out of stock medicines found'
+                                        ? 'No out of stock ${context.watch<ConnectionProvider>().isPharmacy ? 'medicines' : 'items'} found'
                                         : 'No products in local catalog.\nPull down to refresh.')
                                     : 'No results for "${_searchCtrl.text}"',
                                 textAlign: TextAlign.center,
@@ -524,16 +549,43 @@ class _CatalogScreenState extends State<CatalogScreen> {
                                               runSpacing: 4,
                                               children: [
                                                 Text(
-                                                  '₹${p.mrp.toStringAsFixed(2)}',
-                                                  style: const TextStyle(
+                                                  '₹${p.effectivePrice(conn.isPharmacy, isWholesale: conn.isWholesaleMode).toStringAsFixed(2)}',
+                                                  style: TextStyle(
                                                     fontWeight: FontWeight.w800,
                                                     fontSize: 15,
-                                                    color: AppTheme.primary,
+                                                    color: conn.isWholesaleMode
+                                                        ? const Color(0xFF0D9488) // teal for wholesale
+                                                        : AppTheme.primary,
                                                   ),
                                                 ),
+                                                // Show strikethrough selling rate when wholesale price is lower
+                                                if (conn.isWholesaleMode &&
+                                                    p.wholesaleRate != null &&
+                                                    p.wholesaleRate! > 0 &&
+                                                    p.sellingRate > p.wholesaleRate!) ...[
+                                                  Text(
+                                                    '₹${p.sellingRate.toStringAsFixed(2)}',
+                                                    style: const TextStyle(
+                                                      fontSize: 11.5,
+                                                      decoration: TextDecoration.lineThrough,
+                                                      color: AppTheme.textMuted,
+                                                    ),
+                                                  ),
+                                                ] else if (!conn.isPharmacy &&
+                                                    p.sellingRate > 0 &&
+                                                    p.sellingRate < p.mrp) ...[
+                                                  Text(
+                                                    '₹${p.mrp.toStringAsFixed(2)}',
+                                                    style: const TextStyle(
+                                                      fontSize: 11.5,
+                                                      decoration: TextDecoration.lineThrough,
+                                                      color: AppTheme.textMuted,
+                                                    ),
+                                                  ),
+                                                ],
                                                 if (p.packSize > 1) ...[
                                                   Text(
-                                                    '(₹${(p.mrp / p.packSize).toStringAsFixed(2)}/u)',
+                                                    '(₹${(p.effectivePrice(conn.isPharmacy, isWholesale: conn.isWholesaleMode) / p.packSize).toStringAsFixed(2)}/u)',
                                                     style: const TextStyle(
                                                       fontSize: 11,
                                                       fontWeight: FontWeight.w600,
@@ -616,12 +668,14 @@ class _CatalogScreenState extends State<CatalogScreen> {
                                             onTap: () => _showStockCheckModal(p),
                                             borderRadius:
                                                 BorderRadius.circular(6),
-                                            child: const Padding(
-                                              padding: EdgeInsets.symmetric(
+                                            child: Padding(
+                                              padding: const EdgeInsets.symmetric(
                                                   horizontal: 4, vertical: 2),
                                               child: Text(
-                                                'Batches ›',
-                                                style: TextStyle(
+                                                context.watch<ConnectionProvider>().isPharmacy
+                                                    ? 'Batches ›'
+                                                    : 'Variants ›',
+                                                style: const TextStyle(
                                                   fontSize: 11,
                                                   color: AppTheme.textMuted,
                                                   fontWeight: FontWeight.w600,
@@ -683,7 +737,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
 
 class _StockCheckBottomSheet extends StatefulWidget {
   final Product product;
-  final ValueChanged<String?> onAddToCart;
+  final void Function(String? batchNo, {int? variantId, String? variantLabel, int? packs}) onAddToCart;
   final ValueChanged<Product> onAddToAdvanceOrder;
 
   const _StockCheckBottomSheet({
@@ -762,6 +816,12 @@ class _StockCheckBottomSheetState extends State<_StockCheckBottomSheet> {
         [];
     final hasBatches = batches.isNotEmpty;
 
+    final rawVariants = (_stockData?['variants'] as List<dynamic>?)
+            ?.cast<Map<String, dynamic>>() ??
+        [];
+    final variants = rawVariants.map((v) => VariantItemInfo.fromJson(v)).toList();
+    final hasVariants = variants.isNotEmpty;
+
     return DraggableScrollableSheet(
       initialChildSize: 0.65,
       minChildSize: 0.4,
@@ -823,7 +883,7 @@ class _StockCheckBottomSheetState extends State<_StockCheckBottomSheet> {
                 ),
               )
             else ...[
-              _buildStockDetails(_stockData ?? {}),
+              _buildStockDetails(_stockData ?? {}, variants),
             ],
 
             const SizedBox(height: 16),
@@ -845,7 +905,7 @@ class _StockCheckBottomSheetState extends State<_StockCheckBottomSheet> {
                     SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'This medicine is Out of Stock. Place an Advance Order to collect advance payment and auto-queue for distributor ordering.',
+                        'This item is Out of Stock. Place an Advance Order to collect advance payment and auto-queue for vendor procurement.',
                         style: TextStyle(fontSize: 12, color: Color(0xFF9F1239)),
                       ),
                     ),
@@ -854,7 +914,29 @@ class _StockCheckBottomSheetState extends State<_StockCheckBottomSheet> {
               ),
 
             // Action Buttons
-            if (totalStock > 0 && !hasBatches)
+            if (totalStock > 0 && hasVariants)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: ElevatedButton.icon(
+                  onPressed: () {
+                    VariantPickerSheet.show(
+                      context: context,
+                      product: widget.product,
+                      variants: variants,
+                      onSelectVariant: (v, qty) {
+                        widget.onAddToCart(null, variantId: v.id, variantLabel: v.displayTitle, packs: qty);
+                      },
+                    );
+                  },
+                  icon: const Icon(Icons.style),
+                  label: const Text('Select Variant / Size (POS Cart)'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.success,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
+                ),
+              )
+            else if (totalStock > 0 && !hasBatches)
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: ElevatedButton.icon(
@@ -890,15 +972,20 @@ class _StockCheckBottomSheetState extends State<_StockCheckBottomSheet> {
     );
   }
 
-  Widget _buildStockDetails(Map<String, dynamic> data) {
+  Widget _buildStockDetails(Map<String, dynamic> data, List<VariantItemInfo> variants) {
     final item = data['item'] as Map<String, dynamic>? ?? {};
     final batches = (data['batches'] as List<dynamic>?)
             ?.cast<Map<String, dynamic>>() ??
         [];
 
-    final mrpDisplay = item['mrp'] != null
-        ? '₹${item['mrp']}'
-        : '₹${widget.product.mrp.toStringAsFixed(2)}';
+    final isPharmacy = context.read<ConnectionProvider>().isPharmacy;
+    final rawMrp = (item['mrp'] as num?)?.toDouble() ?? widget.product.mrp;
+    final rawSelling = (item['sellingRate'] as num?)?.toDouble() ?? widget.product.sellingRate;
+    final effectivePrice = (!isPharmacy && rawSelling > 0) ? rawSelling : rawMrp;
+    final mrpDisplay = '₹${effectivePrice.toStringAsFixed(2)}';
+    final priceLabel = (!isPharmacy && rawSelling > 0 && rawSelling < rawMrp)
+        ? 'Sale Price (MRP ₹${rawMrp.toStringAsFixed(0)})'
+        : 'MRP';
     final stockDisplay = item['currentStock'] != null
         ? '${item['currentStock']}'
         : '${widget.product.availableNetQty}';
@@ -910,34 +997,33 @@ class _StockCheckBottomSheetState extends State<_StockCheckBottomSheet> {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             _InfoChip(label: 'Total Available Stock', value: stockDisplay),
-            _InfoChip(label: 'MRP', value: mrpDisplay),
+            _InfoChip(label: priceLabel, value: mrpDisplay),
           ],
         ),
         const SizedBox(height: 16),
-        const Text('Available Batches',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-        const SizedBox(height: 8),
-        if (batches.isEmpty)
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Colors.grey.shade50,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: Colors.grey.shade200),
-            ),
-            child: const Row(
-              children: [
-                Icon(Icons.info_outline, size: 16, color: AppTheme.textMuted),
-                SizedBox(width: 8),
-                Expanded(
-                  child: Text('No active batches in pharmacy inventory.',
-                      style: TextStyle(color: AppTheme.textMuted, fontSize: 12)),
-                ),
-              ],
-            ),
-          )
-        else
+        if (variants.isNotEmpty) ...[
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text('Available Variants (Size / Color)',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+              TextButton.icon(
+                onPressed: () {
+                  VariantPickerSheet.show(
+                    context: context,
+                    product: widget.product,
+                    variants: variants,
+                    onSelectVariant: (v, qty) {
+                      widget.onAddToCart(null, variantId: v.id, variantLabel: v.displayTitle, packs: qty);
+                    },
+                  );
+                },
+                icon: const Icon(Icons.tune, size: 16),
+                label: const Text('Matrix View'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
           Container(
             decoration: BoxDecoration(
               border: Border.all(color: AppTheme.border),
@@ -946,55 +1032,48 @@ class _StockCheckBottomSheetState extends State<_StockCheckBottomSheet> {
             child: ListView.separated(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              itemCount: batches.length,
+              itemCount: variants.length,
               separatorBuilder: (_, __) => const Divider(height: 1),
               itemBuilder: (ctx, i) {
-                final b = batches[i];
-                final bStock = int.tryParse('${b['stock']}') ?? 0;
+                final v = variants[i];
+                final inStock = v.currentStock > 0;
                 return Padding(
                   padding: const EdgeInsets.all(12),
                   child: Row(
                     children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: AppTheme.primary.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          v.size.isNotEmpty ? v.size : 'STD',
+                          style: const TextStyle(fontWeight: FontWeight.bold, color: AppTheme.primary),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(b['batchNo'] ?? '-',
-                                style: const TextStyle(fontWeight: FontWeight.bold),
-                                overflow: TextOverflow.ellipsis),
-                            Text('Exp: ${_formatExpiry(b['expiry'])}',
-                                style: const TextStyle(
-                                    fontSize: 12, color: AppTheme.textMuted)),
+                            Text(v.displayTitle, style: const TextStyle(fontWeight: FontWeight.bold)),
+                            Text('₹ ${v.sellingPrice > 0 ? v.sellingPrice.toStringAsFixed(2) : v.mrp.toStringAsFixed(2)} | SKU: ${v.sku.isNotEmpty ? v.sku : '-'}',
+                                style: const TextStyle(fontSize: 12, color: AppTheme.textMuted)),
                           ],
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Text('Qty: $bStock',
-                              style: TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                  color: bStock > 0
-                                      ? AppTheme.primary
-                                      : AppTheme.error)),
-                          if (b['rack'] != null &&
-                              b['rack'].toString().isNotEmpty)
-                            Text('Rack: ${b['rack']}',
-                                style: const TextStyle(
-                                    fontSize: 12, color: AppTheme.textMuted)),
-                        ],
-                      ),
+                      Text('Qty: ${v.currentStock}',
+                          style: TextStyle(fontWeight: FontWeight.w600, color: inStock ? AppTheme.primary : AppTheme.error)),
                       const SizedBox(width: 8),
                       SizedBox(
                         width: 58,
                         child: OutlinedButton(
-                          onPressed: bStock > 0
-                              ? () => widget.onAddToCart(b['batchNo']?.toString())
+                          onPressed: inStock
+                              ? () => widget.onAddToCart(null, variantId: v.id, variantLabel: v.displayTitle)
                               : null,
                           style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 4, vertical: 8),
+                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
                             minimumSize: Size.zero,
                           ),
                           child: const Text('Add'),
@@ -1006,6 +1085,101 @@ class _StockCheckBottomSheetState extends State<_StockCheckBottomSheet> {
               },
             ),
           ),
+        ] else ...[
+          Text(isPharmacy ? 'Available Batches' : 'Available Stock',
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+          const SizedBox(height: 8),
+          if (batches.isEmpty)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.grey.shade50,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: Colors.grey.shade200),
+              ),
+              child: const Row(
+                children: [
+                  Icon(Icons.info_outline, size: 16, color: AppTheme.textMuted),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text('No active batches or variants in inventory.',
+                        style: TextStyle(color: AppTheme.textMuted, fontSize: 12)),
+                  ),
+                ],
+              ),
+            )
+          else
+            Container(
+              decoration: BoxDecoration(
+                border: Border.all(color: AppTheme.border),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: ListView.separated(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: batches.length,
+                separatorBuilder: (_, __) => const Divider(height: 1),
+                itemBuilder: (ctx, i) {
+                  final b = batches[i];
+                  final bStock = int.tryParse('${b['stock']}') ?? 0;
+                  return Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(b['batchNo'] ?? '-',
+                                  style: const TextStyle(fontWeight: FontWeight.bold),
+                                  overflow: TextOverflow.ellipsis),
+                              if (isPharmacy)
+                                Text('Exp: ${_formatExpiry(b['expiry'])}',
+                                    style: const TextStyle(
+                                        fontSize: 12, color: AppTheme.textMuted)),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text('Qty: $bStock',
+                                style: TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    color: bStock > 0
+                                        ? AppTheme.primary
+                                        : AppTheme.error)),
+                            if (b['rack'] != null &&
+                                b['rack'].toString().isNotEmpty)
+                              Text('Rack: ${b['rack']}',
+                                  style: const TextStyle(
+                                      fontSize: 12, color: AppTheme.textMuted)),
+                          ],
+                        ),
+                        const SizedBox(width: 8),
+                        SizedBox(
+                          width: 58,
+                          child: OutlinedButton(
+                            onPressed: bStock > 0
+                                ? () => widget.onAddToCart(b['batchNo']?.toString())
+                                : null,
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 4, vertical: 8),
+                              minimumSize: Size.zero,
+                            ),
+                            child: const Text('Add'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+        ],
       ],
     );
   }

@@ -168,7 +168,10 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 pw.Column(
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
-                    pw.Text('CredaERP Pharmacy POS',
+                    pw.Text(
+                        context.read<ConnectionProvider>().isPharmacy
+                            ? 'CredaERP Pharmacy POS'
+                            : 'CredaERP Retail POS',
                         style: pw.TextStyle(
                             fontSize: 22, fontWeight: pw.FontWeight.bold, color: PdfColors.blue900)),
                     pw.SizedBox(height: 3),

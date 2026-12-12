@@ -11,16 +11,16 @@ import 'package:flutter/foundation.dart';
 class DiscoveredServer {
   final String ip;
   final int port;
-  final String pin;
+  final String? pin;
 
   const DiscoveredServer({
     required this.ip,
     required this.port,
-    required this.pin,
+    this.pin,
   });
 
   @override
-  String toString() => 'DiscoveredServer($ip:$port, PIN:$pin)';
+  String toString() => 'DiscoveredServer($ip:$port)';
 }
 
 class DiscoveryService {
@@ -61,11 +61,11 @@ class DiscoveryService {
 
           if (message.startsWith(_prefix)) {
             final parts = message.substring(_prefix.length).split(':');
-            if (parts.length >= 3) {
+            if (parts.length >= 2) {
               final server = DiscoveredServer(
                 ip: parts[0],
                 port: int.tryParse(parts[1]) ?? 9090,
-                pin: parts[2],
+                pin: parts.length >= 3 && parts[2].isNotEmpty ? parts[2] : null,
               );
               _serverController.add(server);
             }

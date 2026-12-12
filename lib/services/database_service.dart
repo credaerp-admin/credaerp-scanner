@@ -13,7 +13,7 @@ class DatabaseService {
 
   static Database? _db;
 
-  static const int _dbVersion = 4;
+  static const int _dbVersion = 7;
   static const String _dbName = 'pos_scanner.db';
 
   Future<Database> get db async {
@@ -40,6 +40,8 @@ class DatabaseService {
         barcode           TEXT PRIMARY KEY,
         name              TEXT NOT NULL,
         mrp               REAL NOT NULL DEFAULT 0.0,
+        selling_rate      REAL NOT NULL DEFAULT 0.0,
+        wholesale_rate    REAL,
         tax_percent       REAL NOT NULL DEFAULT 0.0,
         unit_code         TEXT DEFAULT '',
         category          TEXT DEFAULT '',
@@ -50,7 +52,26 @@ class DatabaseService {
         synced_at         TEXT NOT NULL
       )
     ''');
+    await _ensureSearchIndexes(db);
+  }
 
+  Future<void> _ensureSearchIndexes(Database db) async {
+    await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_cached_products_name ON cached_products(name)');
+    try {
+      await db.execute(
+          'CREATE VIRTUAL TABLE IF NOT EXISTS cached_products_fts USING fts4(barcode, name, category)');
+    } catch (_) {
+      // Fallback gracefully if platform SQLite build omits FTS4
+    }
+  }
+
+  Future<void> _rebuildFtsIndex(Database db) async {
+    try {
+      await db.execute('DELETE FROM cached_products_fts');
+      await db.execute(
+          'INSERT INTO cached_products_fts (barcode, name, category) SELECT barcode, name, category FROM cached_products');
+    } catch (_) {}
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
@@ -71,7 +92,23 @@ class DatabaseService {
         await db.execute('ALTER TABLE cached_products ADD COLUMN packing_display TEXT DEFAULT ""');
       } catch (_) {}
     }
+    if (oldVersion < 5) {
+      try {
+        await db.execute('ALTER TABLE cached_products ADD COLUMN selling_rate REAL NOT NULL DEFAULT 0.0');
+      } catch (_) {}
+    }
+    if (oldVersion < 6) {
+      try {
+        // wholesale_rate is nullable — no default needed
+        await db.execute('ALTER TABLE cached_products ADD COLUMN wholesale_rate REAL');
+      } catch (_) {}
+    }
+    if (oldVersion < 7) {
+      await _ensureSearchIndexes(db);
+      await _rebuildFtsIndex(db);
+    }
   }
+
 
   // ── Product Catalog ─────────────────────────────────────────────────────
 
@@ -98,6 +135,7 @@ class DatabaseService {
           conflictAlgorithm: ConflictAlgorithm.replace);
     }
     await batch.commit(noResult: true);
+    await _rebuildFtsIndex(d);
   }
 
   /// Returns all cached products (for catalog browsing screen).
@@ -107,10 +145,43 @@ class DatabaseService {
     return rows.map(Product.fromDb).toList();
   }
 
-  /// Search cached products by name or barcode.
+  /// Search cached products by name or barcode (uses FTS4 index when available, with LIKE fallback).
   Future<List<Product>> searchProducts(String query) async {
     final d = await db;
-    final like = '%${query.toLowerCase()}%';
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) {
+      return getAllCachedProducts();
+    }
+
+    // Sanitize tokens for FTS4 prefix query (alphanumeric tokens only)
+    final tokens = trimmed
+        .split(RegExp(r'\s+'))
+        .map((t) => t.replaceAll(RegExp(r'[^a-zA-Z0-9]'), ''))
+        .where((t) => t.isNotEmpty)
+        .toList();
+
+    if (tokens.isNotEmpty) {
+      try {
+        final matchExpr = tokens.map((t) => '$t*').join(' ');
+        final ftsRows = await d.rawQuery(
+          '''
+          SELECT p.* FROM cached_products p
+          JOIN cached_products_fts f ON p.barcode = f.barcode
+          WHERE cached_products_fts MATCH ?
+          ORDER BY p.name ASC
+          LIMIT 50
+          ''',
+          [matchExpr],
+        );
+        if (ftsRows.isNotEmpty) {
+          return ftsRows.map(Product.fromDb).toList();
+        }
+      } catch (_) {
+        // Fallback to LIKE below if FTS4 is unavailable
+      }
+    }
+
+    final like = '%${trimmed.toLowerCase()}%';
     final rows = await d.query(
       'cached_products',
       where: 'lower(name) LIKE ? OR barcode LIKE ?',
@@ -147,6 +218,8 @@ class DatabaseService {
           'barcode': prod.barcode,
           'name': prod.name,
           'mrp': prod.mrp,
+          'selling_rate': prod.sellingRate,
+          'wholesale_rate': prod.wholesaleRate,
           'tax_percent': prod.taxPercent,
           'unit_code': prod.unitCode,
           'category': prod.category,
@@ -160,6 +233,7 @@ class DatabaseService {
       );
     }
     await batch.commit(noResult: true);
+    await _rebuildFtsIndex(d);
   }
 
   Future<void> close() async {

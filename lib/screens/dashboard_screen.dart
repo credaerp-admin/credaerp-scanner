@@ -336,8 +336,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
               const SizedBox(width: 8),
               Expanded(
                 child: _FlipkartActionTile(
-                  icon: Icons.medication_liquid_rounded,
-                  label: 'Medicine\nCatalog',
+                  icon: conn.isPharmacy ? Icons.medication_liquid_rounded : Icons.checkroom_rounded,
+                  label: conn.isPharmacy ? 'Medicine\nCatalog' : 'Product\nCatalog',
                   gradientColors: const [Color(0xFFD97706), Color(0xFFB45309)],
                   onTap: () {
                     HapticFeedback.lightImpact();

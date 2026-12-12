@@ -5,20 +5,26 @@ class CartItem {
   final String name;
   int quantity;
   final double unitPrice;
+  final double tagMrp;
   double discountPercent;
   final double backendLineTotal;
   final int packSize;
   final bool allowLooseSale;
+  final String? variantName;
+  final int? variantId;
 
   CartItem({
     required this.barcode,
     required this.name,
     required this.quantity,
     required this.unitPrice,
+    this.tagMrp = 0.0,
     this.discountPercent = 0.0,
     this.backendLineTotal = 0.0,
     this.packSize = 1,
     this.allowLooseSale = false,
+    this.variantName,
+    this.variantId,
   });
 
   double get lineTotal {
@@ -45,29 +51,44 @@ class CartItem {
     final rawPackSize = json['packSize'];
     final packSize = int.tryParse(rawPackSize?.toString() ?? '') ??
         num.tryParse(rawPackSize?.toString() ?? '')?.round() ?? 1;
+    final rawVariantName = json['variantName']?.toString();
+    final rawVariantId = int.tryParse(json['variantId']?.toString() ?? '');
 
     return CartItem(
       barcode: json['barcode'] as String? ?? '',
       name: json['name'] as String? ?? '',
       quantity: quantity,
       unitPrice: double.tryParse(json['mrp']?.toString() ?? '0') ?? 0.0,
+      tagMrp: double.tryParse(json['tagMrp']?.toString() ?? '0') ?? 0.0,
       discountPercent:
           double.tryParse(json['discountPercent']?.toString() ?? '0') ?? 0.0,
       backendLineTotal:
           double.tryParse(json['lineTotal']?.toString() ?? '0') ?? 0.0,
       packSize: packSize > 0 ? packSize : 1,
       allowLooseSale: json['allowLooseSale'] == true,
+      variantName: (rawVariantName != null && rawVariantName.trim().isNotEmpty)
+          ? rawVariantName.trim()
+          : null,
+      variantId: (rawVariantId != null && rawVariantId > 0) ? rawVariantId : null,
     );
   }
 
-  CartItem copyWith({int? quantity}) => CartItem(
+  CartItem copyWith({
+    int? quantity,
+    String? variantName,
+    int? variantId,
+  }) => CartItem(
         barcode: barcode,
         name: name,
         quantity: quantity ?? this.quantity,
         unitPrice: unitPrice,
+        tagMrp: tagMrp,
+        discountPercent: discountPercent,
         backendLineTotal: backendLineTotal,
         packSize: packSize,
         allowLooseSale: allowLooseSale,
+        variantName: variantName ?? this.variantName,
+        variantId: variantId ?? this.variantId,
       );
 
   @override

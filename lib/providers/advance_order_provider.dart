@@ -37,20 +37,27 @@ class AdvanceOrderProvider extends ChangeNotifier {
 
   /// Adds a product to the advance order. If already present, increments quantity.
   /// If [qty] is not specified, defaults to the product's effective pack step (e.g. 10 or 1).
-  void addProduct(Product product, {int? qty, int itemId = 0}) {
+  void addProduct(Product product, {int? qty, int itemId = 0, int? variantId, String? variantName, double? unitPriceOverride}) {
     final step = (product.allowLooseSale || product.packSize <= 1) ? 1 : product.packSize;
     final increment = qty ?? step;
+    final effectiveRate = unitPriceOverride ?? (product.sellingRate > 0 ? product.sellingRate : product.mrp);
 
-    final existingIndex =
-        _items.indexWhere((i) => i.barcode.isNotEmpty && i.barcode == product.barcode);
+    final existingIndex = _items.indexWhere((i) =>
+        i.barcode.isNotEmpty &&
+        i.barcode == product.barcode &&
+        i.variantId == variantId);
     if (existingIndex >= 0) {
       _items[existingIndex].quantity += increment;
     } else {
       _items.add(AdvanceOrderItem(
         itemId: itemId,
+        variantId: variantId,
+        variantName: variantName,
         barcode: product.barcode,
-        itemName: product.name,
-        unitMrp: product.mrp,
+        itemName: variantName != null && variantName.isNotEmpty
+            ? '${product.name} [$variantName]'
+            : product.name,
+        unitMrp: effectiveRate,
         availableStock: product.availableNetQty,
         quantity: increment,
         packSize: product.packSize,
@@ -62,8 +69,10 @@ class AdvanceOrderProvider extends ChangeNotifier {
   }
 
   /// Returns current quantity of a product in the order.
-  int getProductQuantity(String barcode, String name) {
+  int getProductQuantity(String barcode, String name, {int? variantId}) {
     for (final item in _items) {
+      final sameVariant = variantId == null || item.variantId == variantId;
+      if (!sameVariant) continue;
       if (barcode.isNotEmpty && item.barcode == barcode) return item.quantity;
       if (barcode.isEmpty && item.itemName.toLowerCase() == name.toLowerCase()) return item.quantity;
     }
@@ -71,10 +80,11 @@ class AdvanceOrderProvider extends ChangeNotifier {
   }
 
   /// Decrements or removes a product from the order respecting pack size step.
-  void decrementProduct(Product product) {
+  void decrementProduct(Product product, {int? variantId}) {
     final existingIndex = _items.indexWhere((i) =>
-        (product.barcode.isNotEmpty && i.barcode == product.barcode) ||
-        (product.barcode.isEmpty && i.itemName.toLowerCase() == product.name.toLowerCase()));
+        (variantId == null || i.variantId == variantId) &&
+        ((product.barcode.isNotEmpty && i.barcode == product.barcode) ||
+            (product.barcode.isEmpty && i.itemName.toLowerCase() == product.name.toLowerCase())));
     if (existingIndex >= 0) {
       final currentItem = _items[existingIndex];
       final step = currentItem.stepSize;
@@ -90,6 +100,8 @@ class AdvanceOrderProvider extends ChangeNotifier {
   /// Adds an item with explicit attributes.
   void addItem({
     int itemId = 0,
+    int? variantId,
+    String? variantName,
     required String barcode,
     required String itemName,
     required double unitMrp,
@@ -100,14 +112,17 @@ class AdvanceOrderProvider extends ChangeNotifier {
     String unitCode = '',
   }) {
     final existingIndex = _items.indexWhere((i) =>
-        (barcode.isNotEmpty && i.barcode == barcode) ||
-        (barcode.isEmpty && i.itemName.toLowerCase() == itemName.toLowerCase()));
+        ((barcode.isNotEmpty && i.barcode == barcode) ||
+            (barcode.isEmpty && i.itemName.toLowerCase() == itemName.toLowerCase())) &&
+        i.variantId == variantId);
 
     if (existingIndex >= 0) {
       _items[existingIndex].quantity += quantity;
     } else {
       _items.add(AdvanceOrderItem(
         itemId: itemId,
+        variantId: variantId,
+        variantName: variantName,
         barcode: barcode,
         itemName: itemName,
         unitMrp: unitMrp,
@@ -121,8 +136,9 @@ class AdvanceOrderProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  void updateQuantity(String barcode, int newQty) {
-    final index = _items.indexWhere((i) => i.barcode == barcode);
+  void updateQuantity(String barcode, int newQty, {int? variantId}) {
+    final index = _items.indexWhere((i) =>
+        i.barcode == barcode && (variantId == null || i.variantId == variantId));
     if (index >= 0) {
       if (newQty <= 0) {
         _items.removeAt(index);
@@ -133,8 +149,9 @@ class AdvanceOrderProvider extends ChangeNotifier {
     }
   }
 
-  void removeItem(String barcode) {
-    _items.removeWhere((i) => i.barcode == barcode);
+  void removeItem(String barcode, {int? variantId}) {
+    _items.removeWhere((i) =>
+        i.barcode == barcode && (variantId == null || i.variantId == variantId));
     notifyListeners();
   }
 

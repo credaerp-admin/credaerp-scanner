@@ -19,7 +19,9 @@ import 'screens/connection_screen.dart';
 import 'screens/dashboard_screen.dart';
 import 'screens/splash_screen.dart';
 import 'screens/business_chat_screen.dart';
+import 'screens/procurement_screen.dart';
 import 'providers/advance_order_provider.dart';
+import 'providers/procurement_provider.dart';
 import 'providers/update_provider.dart';
 import 'widgets/update_dialogs.dart';
 
@@ -61,6 +63,9 @@ class CredaERPScannerApp extends StatelessWidget {
         // Advance order builder
         ChangeNotifierProvider(
           create: (_) => AdvanceOrderProvider(),
+        ),
+        ChangeNotifierProvider(
+          create: (_) => ProcurementProvider(ws: wsService),
         ),
         // In-App OTA Updater
         ChangeNotifierProvider(
@@ -174,7 +179,7 @@ class _AppShellState extends State<_AppShell> {
     // Assistant is a global utility action, not a primary workflow tab. Keep
     // it in the app-bar layer so the bottom navigation remains focused on
     // Dashboard, Catalog, Scanner, Cart, and Connect.
-    final navTabs = <int>[0, 1, 2, 4, 5];
+    final navTabs = <int>[0, 1, 2, 6, 4, 5];
     final displayedIndex = !assistantEnabled && _currentIndex == 3 ? 0 : _currentIndex;
     final selectedNavIndex = navTabs.indexOf(displayedIndex);
 
@@ -196,6 +201,7 @@ class _AppShellState extends State<_AppShell> {
                 onNavigateTab: (idx) => setState(() => _currentIndex = idx),
               ),
               const ConnectionScreen(),
+              const ProcurementScreen(),
             ],
           ),
           if (assistantEnabled && displayedIndex == 0)
@@ -244,6 +250,10 @@ class _AppShellState extends State<_AppShell> {
           const BottomNavigationBarItem(
             icon: Icon(Icons.qr_code_scanner),
             label: 'Scanner',
+          ),
+          const BottomNavigationBarItem(
+            icon: Icon(Icons.inventory_2_outlined),
+            label: 'Procure',
           ),
           BottomNavigationBarItem(
             icon: Badge(

@@ -28,9 +28,15 @@ class _QrPairScreenState extends State<QrPairScreen> {
         final ip = uri.queryParameters['ip'];
         final port = uri.queryParameters['port'] ?? '9090';
         final pin = uri.queryParameters['pin'];
+        final secure = uri.queryParameters['secure'] == 'true';
 
         if (ip != null && pin != null) {
-          Navigator.pop(context, {'ip': ip, 'port': port, 'pin': pin});
+          Navigator.pop(context, {
+            'ip': ip,
+            'port': port,
+            'pin': pin,
+            'secure': secure.toString(),
+          });
         } else {
           _found = false; // Invalid QR format, keep scanning
         }

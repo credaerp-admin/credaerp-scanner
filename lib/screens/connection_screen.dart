@@ -32,6 +32,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
   // ignore: unused_field
   String? _discoveredIp;
   String? _statusMsg;
+  bool _secure = false;
   String _preferredWhatsApp = 'auto';
 
   @override
@@ -46,6 +47,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
       _ipCtrl.text = prefs.getString('scanner_host') ?? '';
       _portCtrl.text = (prefs.getInt('scanner_port') ?? 9090).toString();
       _pinCtrl.text = prefs.getString('scanner_pin') ?? '';
+      _secure = prefs.getBool('scanner_secure') ?? false;
       _preferredWhatsApp = prefs.getString('preferred_whatsapp_pkg') ?? 'auto';
     });
   }
@@ -60,6 +62,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
         _ipCtrl.text = result['ip'] ?? '';
         _portCtrl.text = result['port'] ?? '9090';
         _pinCtrl.text = result['pin'] ?? '';
+        _secure = result['secure'] == 'true';
       });
       _connect();
     }
@@ -85,12 +88,19 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
         _discoveredIp = server.ip;
         _ipCtrl.text = server.ip;
         _portCtrl.text = server.port.toString();
-        _pinCtrl.text = server.pin;
-        _statusMsg = '✅ Desktop found at ${server.ip}';
+        _secure = false;
+        if (server.pin != null) {
+          _pinCtrl.text = server.pin!;
+        } else {
+          _pinCtrl.clear();
+        }
+        _statusMsg = server.pin == null
+            ? '✅ Desktop found. Scan its pairing QR code or enter the PIN.'
+            : '✅ Desktop found at ${server.ip}';
       });
 
-      // Auto-connect
-      _connect();
+      // Legacy discovery payloads may include the PIN; secure payloads do not.
+      if (server.pin != null) _connect();
     });
 
     // Timeout after 15 seconds
@@ -132,6 +142,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
       port: int.tryParse(_portCtrl.text.trim()) ?? 9090,
       pin: pin,
       deviceId: deviceId,
+      secure: _secure,
     );
   }
 
@@ -308,6 +319,16 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
                       ),
                     ],
                   ),
+                ),
+              ),
+              Card(
+                child: SwitchListTile(
+                  value: _secure,
+                  onChanged: (value) => setState(() => _secure = value),
+                  title: const Text('Use secure TLS connection'),
+                  subtitle: const Text(
+                      'Enable only when the desktop pairing QR code is configured for WSS.'),
+                  secondary: const Icon(Icons.lock_outline),
                 ),
               ),
               if (connProvider.lastError != null) ...[

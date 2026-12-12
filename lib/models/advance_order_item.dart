@@ -3,6 +3,8 @@
 
 class AdvanceOrderItem {
   final int itemId;
+  final int? variantId;
+  final String? variantName;
   final String barcode;
   final String itemName;
   final double unitMrp;
@@ -14,6 +16,8 @@ class AdvanceOrderItem {
 
   AdvanceOrderItem({
     this.itemId = 0,
+    this.variantId,
+    this.variantName,
     required this.barcode,
     required this.itemName,
     required this.unitMrp,
@@ -66,6 +70,8 @@ class AdvanceOrderItem {
 
   Map<String, dynamic> toJson() => {
         'itemId': itemId,
+        if (variantId != null && variantId! > 0) 'variantId': variantId,
+        if (variantName != null && variantName!.isNotEmpty) 'variantName': variantName,
         'barcode': barcode,
         'itemName': itemName,
         'quantity': quantity,
@@ -79,9 +85,15 @@ class AdvanceOrderItem {
   factory AdvanceOrderItem.fromJson(Map<String, dynamic> json) {
     final rawPackSize = json['packSize'];
     final packSize = int.tryParse(rawPackSize?.toString() ?? '') ?? 1;
+    final rawVariantId = int.tryParse(json['variantId']?.toString() ?? '');
+    final rawVariantName = json['variantName']?.toString();
 
     return AdvanceOrderItem(
       itemId: json['itemId'] as int? ?? json['id'] as int? ?? 0,
+      variantId: (rawVariantId != null && rawVariantId > 0) ? rawVariantId : null,
+      variantName: (rawVariantName != null && rawVariantName.trim().isNotEmpty)
+          ? rawVariantName.trim()
+          : null,
       barcode: json['barcode'] as String? ?? '',
       itemName: json['itemName'] as String? ?? json['name'] as String? ?? '',
       unitMrp: double.tryParse(

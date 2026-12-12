@@ -80,7 +80,8 @@ class _MedicineActionSheetState extends State<MedicineActionSheet> {
   double get _effectiveEstimatedPrice {
     final packSize = widget.product.packSize > 0 ? widget.product.packSize : 1;
     final totalUnits = _effectiveTotalUnits;
-    return (widget.product.mrp * totalUnits) / packSize;
+    final conn = context.read<ConnectionProvider>();
+    return (widget.product.effectivePrice(conn.isPharmacy, isWholesale: conn.isWholesaleMode) * totalUnits) / packSize;
   }
 
   @override
@@ -172,7 +173,7 @@ class _MedicineActionSheetState extends State<MedicineActionSheet> {
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Icon(
-                  Icons.medication_rounded,
+                  conn.isPharmacy ? Icons.medication_rounded : Icons.checkroom_rounded,
                   color: isOutOfStock ? const Color(0xFFB45309) : const Color(0xFF4338CA),
                   size: 24,
                 ),
@@ -278,9 +279,16 @@ class _MedicineActionSheetState extends State<MedicineActionSheet> {
                   ],
                 ),
                 Text(
-                  packSize > 1
-                      ? '₹${p.mrp.toStringAsFixed(2)}/pack (₹${(p.mrp / packSize).toStringAsFixed(2)}/u)'
-                      : '₹${p.mrp.toStringAsFixed(2)}/unit',
+                  () {
+                    final eff = p.effectivePrice(conn.isPharmacy, isWholesale: conn.isWholesaleMode);
+                    final base = packSize > 1
+                        ? '₹${eff.toStringAsFixed(2)}/pack (₹${(eff / packSize).toStringAsFixed(2)}/u)'
+                        : '₹${eff.toStringAsFixed(2)}/unit';
+                    if (!conn.isPharmacy && eff > 0 && eff < p.mrp) {
+                      return '$base (MRP ₹${p.mrp.toStringAsFixed(2)})';
+                    }
+                    return base;
+                  }(),
                   style: const TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w700,

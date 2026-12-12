@@ -66,7 +66,7 @@ class FloatingOrderSummaryBar extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          '$itemCount Medicine${itemCount == 1 ? '' : 's'} Selected',
+                          '$itemCount Item${itemCount == 1 ? '' : 's'} Selected',
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 13.5,

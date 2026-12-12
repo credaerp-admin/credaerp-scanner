@@ -31,4 +31,16 @@ void main() {
     expect(message.rawType, isEmpty);
     expect(message.getString('message'), 'hello');
   });
+
+  test('maps mobile procurement draft updates including invoice number', () {
+    final message = WsMessage.fromJson({
+      'type': 'PROCUREMENT_DRAFT_UPDATED',
+      'draftId': 'draft-1',
+      'invoiceNumber': 'INV-42',
+    });
+
+    expect(message.type, WsMessageType.procurementDraftUpdated);
+    expect(message.getString('draftId'), 'draft-1');
+    expect(message.getString('invoiceNumber'), 'INV-42');
+  });
 }
