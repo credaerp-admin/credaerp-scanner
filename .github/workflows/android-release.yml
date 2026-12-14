@@ -184,9 +184,9 @@ jobs:
           fi
           EXPECTED_CERT=$(LC_ALL=C keytool -list -v -keystore android/credaerp-upload.jks \
             -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" |
-            awk -F': ' '/SHA256:/{print $2; exit}')
+            grep -Eo '([[:xdigit:]]{2}:){31}[[:xdigit:]]{2}' | head -n 1 || true)
           ACTUAL_CERT=$("$APKSIGNER" verify --print-certs "$APK" |
-            awk -F': ' '/SHA-256 digest:/{print $2; exit}')
+            grep -Eo '([[:xdigit:]]{2}:){31}[[:xdigit:]]{2}' | head -n 1 || true)
           normalize_cert() { printf '%s' "$1" | tr -d ':[:space:]' | tr '[:lower:]' '[:upper:]'; }
           if [ -z "$EXPECTED_CERT" ] || [ -z "$ACTUAL_CERT" ]; then
             echo "Failed to extract certificate SHA-256 fingerprint (expected='$EXPECTED_CERT', actual='$ACTUAL_CERT')." >&2
