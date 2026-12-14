@@ -5,7 +5,10 @@
     <application
         android:label="CredaERP"
         android:name="${applicationName}"
-        android:icon="@mipmap/launcher_icon">
+        android:icon="@mipmap/launcher_icon"
+        <!-- The desktop companion endpoint is a LAN ws:// server on port 9090.
+             TLS remains available through the QR pairing secure flag. -->
+        android:usesCleartextTraffic="true">
         <activity
             android:name=".MainActivity"
             android:exported="true"
