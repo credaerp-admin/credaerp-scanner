@@ -116,16 +116,20 @@ jobs:
           set -euo pipefail
           APK="build/app/outputs/flutter-apk/app-release.apk"
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
-          test -x "$APKSIGNER"
+          if [ ! -x "$APKSIGNER" ]; then
+            echo "apksigner not found or not executable under $ANDROID_HOME/build-tools" >&2
+            exit 1
+          fi
           VERIFY_STATUS=0
-          VERIFY_OUTPUT=$("$APKSIGNER" verify --verbose "$APK" 2>&1) || VERIFY_STATUS=$?
+          VERIFY_OUTPUT=$("$APKSIGNER" verify --verbose "$APK" 2>&1 | tr -d '\r') || VERIFY_STATUS=$?
           printf '%s\n' "$VERIFY_OUTPUT"
-          if ! grep -q '^Verifies$' <<< "$VERIFY_OUTPUT" || \
-             ! grep -Eq 'Verified using v(2|3|3\.1|3\.2) scheme.*: true' <<< "$VERIFY_OUTPUT"; then
+          if [ "$VERIFY_STATUS" -ne 0 ] || \
+             ! printf '%s\n' "$VERIFY_OUTPUT" | grep -q '^Verifies$' || \
+             ! printf '%s\n' "$VERIFY_OUTPUT" | grep -Eq 'Verified using v(2|3|3\.1|3\.2) scheme.*: true'; then
             echo "APK does not have a valid modern Android signature (v2 or newer)." >&2
             exit "${VERIFY_STATUS:-1}"
           fi
-          MANIFEST=$(find build/app/intermediates -type f -name AndroidManifest.xml -print 2>/dev/null | grep -Ei 'release' | head -n 1 || true)
+          MANIFEST=$(find build/app/intermediates -type f -name AndroidManifest.xml 2>/dev/null | grep -Ei 'release' | head -n 1 || true)
           if [ -z "$MANIFEST" ]; then
             echo "No release AndroidManifest.xml was found under build/app/intermediates." >&2
             exit 1
@@ -139,14 +143,20 @@ jobs:
             echo "Release manifest enables app-wide cleartext traffic: $MANIFEST" >&2
             exit 1
           fi
-          EXPECTED_CERT=$(keytool -list -v -keystore android/credaerp-upload.jks \
+          EXPECTED_CERT=$(LC_ALL=C keytool -list -v -keystore android/credaerp-upload.jks \
             -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" |
-            awk -F': ' '/^[[:space:]]*SHA256:/{print $2; exit}')
+            awk -F': ' '/SHA256:/{print $2; exit}')
           ACTUAL_CERT=$("$APKSIGNER" verify --print-certs "$APK" |
             awk -F': ' '/SHA-256 digest:/{print $2; exit}')
           normalize_cert() { printf '%s' "$1" | tr -d ':[:space:]' | tr '[:lower:]' '[:upper:]'; }
-          test -n "$EXPECTED_CERT" && test -n "$ACTUAL_CERT"
-          test "$(normalize_cert "$EXPECTED_CERT")" = "$(normalize_cert "$ACTUAL_CERT")"
+          if [ -z "$EXPECTED_CERT" ] || [ -z "$ACTUAL_CERT" ]; then
+            echo "Failed to extract certificate SHA-256 fingerprint (expected='$EXPECTED_CERT', actual='$ACTUAL_CERT')." >&2
+            exit 1
+          fi
+          if [ "$(normalize_cert "$EXPECTED_CERT")" != "$(normalize_cert "$ACTUAL_CERT")" ]; then
+            echo "APK signing certificate mismatch: expected=$EXPECTED_CERT actual=$ACTUAL_CERT" >&2
+            exit 1
+          fi
 
       - name: Prepare release assets
         shell: bash
