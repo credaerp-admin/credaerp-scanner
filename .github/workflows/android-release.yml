@@ -115,6 +115,10 @@ jobs:
         run: |
           set -euo pipefail
           APK="build/app/outputs/flutter-apk/app-release.apk"
+          if [ ! -s "$APK" ]; then
+            echo "Release APK was not produced: $APK" >&2
+            exit 1
+          fi
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
           if [ ! -x "$APKSIGNER" ]; then
             echo "apksigner not found or not executable under $ANDROID_HOME/build-tools" >&2
@@ -126,12 +130,26 @@ jobs:
           if [ "$VERIFY_STATUS" -ne 0 ] || \
              ! printf '%s\n' "$VERIFY_OUTPUT" | grep -q '^Verifies$' || \
              ! printf '%s\n' "$VERIFY_OUTPUT" | grep -Eq 'Verified using v(2|3|3\.1|3\.2) scheme.*: true'; then
-            echo "APK does not have a valid modern Android signature (v2 or newer)." >&2
-            exit "${VERIFY_STATUS:-1}"
+            echo "APK signature verification failed (apksigner exit status: $VERIFY_STATUS)." >&2
+            exit 1
           fi
-          MANIFEST=$(find build/app/intermediates -type f -name AndroidManifest.xml 2>/dev/null | grep -Ei 'release' | head -n 1 || true)
+          # Search only the application module. A repository-wide search can
+          # select a dependency manifest that does not contain the app camera
+          # permission and make a valid release fail validation.
+          MANIFEST=""
+          for candidate_root in \
+            build/app/intermediates/packaged_manifests/release \
+            build/app/intermediates/merged_manifests/release \
+            build/app/intermediates/merged_manifest/release; do
+            if [ -d "$candidate_root" ]; then
+              MANIFEST=$(find "$candidate_root" -type f -name AndroidManifest.xml -print -quit)
+              if [ -n "$MANIFEST" ]; then
+                break
+              fi
+            fi
+          done
           if [ -z "$MANIFEST" ]; then
-            echo "No release AndroidManifest.xml was found under build/app/intermediates." >&2
+            echo "No application release AndroidManifest.xml was found under build/app/intermediates." >&2
             exit 1
           fi
           echo "Release manifest: $MANIFEST"
