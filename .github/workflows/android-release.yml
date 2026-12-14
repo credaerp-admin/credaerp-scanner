@@ -182,17 +182,41 @@ jobs:
           # when the pairing QR code has secure=false. The pairing PIN is still
           # required before any scanner operation is authorized. Do not reject
           # this intentional transport setting as a generic app security issue.
+          # keytool prints `SHA256: AA:BB:...`, while apksigner prints
+          # `Signer #1 certificate SHA-256 digest: AA:BB:...`. Extract only
+          # the value after the complete label, then canonicalize it to 64
+          # hexadecimal characters. This prevents the label itself from
+          # becoming the value when output formatting changes.
+          extract_cert_sha256() {
+            awk '
+              /^[[:space:]]*SHA256:[[:space:]]/ {
+                value = $0
+                sub(/^[^:]*:[[:space:]]*/, "", value)
+              }
+              /certificate SHA-256 digest:[[:space:]]/ {
+                value = $0
+                sub(/^.*certificate SHA-256 digest:[[:space:]]*/, "", value)
+              }
+              value != "" {
+                gsub(/[^0-9A-Fa-f]/, "", value)
+                if (length(value) == 64) {
+                  print toupper(value)
+                  exit
+                }
+              }
+            '
+          }
           EXPECTED_CERT=$(LC_ALL=C keytool -list -v -keystore android/credaerp-upload.jks \
             -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" |
-            awk -F': ' '/^[[:space:]]*SHA256:[[:space:]]/ { print $2; exit }' || true)
+            extract_cert_sha256 || true)
           ACTUAL_CERT=$("$APKSIGNER" verify --print-certs "$APK" |
-            awk -F': ' '/certificate SHA-256 digest:/ { print $2; exit }' || true)
-          normalize_cert() { printf '%s' "$1" | tr -d ':[:space:]' | tr '[:lower:]' '[:upper:]'; }
-          if [ -z "$EXPECTED_CERT" ] || [ -z "$ACTUAL_CERT" ]; then
+            extract_cert_sha256 || true)
+          if ! printf '%s' "$EXPECTED_CERT" | grep -Eq '^[0-9A-F]{64}$' || \
+             ! printf '%s' "$ACTUAL_CERT" | grep -Eq '^[0-9A-F]{64}$'; then
             echo "Failed to extract certificate SHA-256 fingerprint (expected='$EXPECTED_CERT', actual='$ACTUAL_CERT')." >&2
             exit 1
           fi
-          if [ "$(normalize_cert "$EXPECTED_CERT")" != "$(normalize_cert "$ACTUAL_CERT")" ]; then
+          if [ "$EXPECTED_CERT" != "$ACTUAL_CERT" ]; then
             echo "APK signing certificate mismatch: expected=$EXPECTED_CERT actual=$ACTUAL_CERT" >&2
             exit 1
           fi
