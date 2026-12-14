@@ -125,10 +125,20 @@ jobs:
             echo "APK does not have a valid modern Android signature (v2 or newer)." >&2
             exit "${VERIFY_STATUS:-1}"
           fi
-          MANIFEST=$(find build/app/intermediates -type f -name AndroidManifest.xml -print 2>/dev/null | grep -E '/(merged_manifest|merged_manifests|packaged_manifests)/.*release/' | head -n 1 || true)
-          test -n "$MANIFEST"
-          grep -q 'android.permission.CAMERA' "$MANIFEST"
-          ! grep -q 'android:usesCleartextTraffic="true"' "$MANIFEST"
+          MANIFEST=$(find build/app/intermediates -type f -name AndroidManifest.xml -print 2>/dev/null | grep -Ei 'release' | head -n 1 || true)
+          if [ -z "$MANIFEST" ]; then
+            echo "No release AndroidManifest.xml was found under build/app/intermediates." >&2
+            exit 1
+          fi
+          echo "Release manifest: $MANIFEST"
+          if ! grep -q 'android.permission.CAMERA' "$MANIFEST"; then
+            echo "Release manifest does not declare camera permission: $MANIFEST" >&2
+            exit 1
+          fi
+          if grep -q 'android:usesCleartextTraffic="true"' "$MANIFEST"; then
+            echo "Release manifest enables app-wide cleartext traffic: $MANIFEST" >&2
+            exit 1
+          fi
           EXPECTED_CERT=$(keytool -list -v -keystore android/credaerp-upload.jks \
             -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" |
             awk -F': ' '/^[[:space:]]*SHA256:/{print $2; exit}')

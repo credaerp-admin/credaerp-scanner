@@ -44,15 +44,16 @@ fi
 
 merged_manifest="$(
     find build/app/intermediates -type f -name AndroidManifest.xml -print 2>/dev/null |
-        grep -E '/(merged_manifest|merged_manifests|packaged_manifests)/.*release/' |
+        grep -Ei 'release' |
         head -n 1 || true
 )"
 if [[ -z "$merged_manifest" ]]; then
-    echo "ERROR: release merged manifest was not produced." >&2
+    echo "ERROR: no release AndroidManifest.xml was found under build/app/intermediates." >&2
     exit 1
 fi
+echo "Release manifest: $merged_manifest"
 if ! grep -q 'android.permission.CAMERA' "$merged_manifest"; then
-    echo "ERROR: release APK manifest does not declare camera permission." >&2
+    echo "ERROR: release APK manifest does not declare camera permission: $merged_manifest" >&2
     exit 1
 fi
 if grep -q 'android:usesCleartextTraffic="true"' "$merged_manifest"; then
