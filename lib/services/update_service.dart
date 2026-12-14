@@ -87,7 +87,8 @@ class UpdateService {
       final publishedAt = json['published_at']?.toString() ?? '';
 
       // Normalize tag: 'v1.0.2' -> '1.0.2' or '1.0.2+3'
-      String cleanVersion = tagName.startsWith('v') ? tagName.substring(1) : tagName;
+      String cleanVersion = tagName.replaceFirst(RegExp(r'^mobile-v', caseSensitive: false), '');
+      cleanVersion = cleanVersion.startsWith('v') ? cleanVersion.substring(1) : cleanVersion;
       int versionCode = 1;
       if (cleanVersion.contains('+')) {
         final parts = cleanVersion.split('+');
