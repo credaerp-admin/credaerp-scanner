@@ -108,8 +108,29 @@ class WebSocketService extends ChangeNotifier {
       _reconnectAttempts = 0;
     } catch (e) {
       debugPrint('[WS] Connection error: $e');
-      _onDisconnected();
+      // A transport failure happens before the desktop can send PAIR_REJECTED,
+      // so publish it through the same channel used by the UI for pairing
+      // errors. This prevents an apparently endless spinner with no diagnosis.
+      _messageController.add(WsMessage.fromJson({
+        'type': 'PAIR_REJECTED',
+        'reason': _connectionErrorMessage(e),
+      }));
+      // A manually requested connection should stop here and let the user
+      // correct the IP/PIN/network. Retrying ten times while the screen only
+      // shows a spinner hid the actual transport failure.
+      disconnect();
     }
+  }
+
+  String _connectionErrorMessage(Object error) {
+    final text = error.toString().replaceFirst('Exception: ', '').trim();
+    if (text.contains('Connection refused')) {
+      return 'Cannot reach CredaERP at $_host:$_port. Keep the desktop open and use the IP shown in its Scanner Pairing window.';
+    }
+    if (text.contains('timed out') || text.contains('Timeout')) {
+      return 'CredaERP did not respond at $_host:$_port. Check that both devices are on the same Wi-Fi and that port 9090 is allowed.';
+    }
+    return 'Could not connect to CredaERP at $_host:$_port. Check the desktop IP, port, Wi-Fi, and pairing PIN.';
   }
 
   void disconnect() {

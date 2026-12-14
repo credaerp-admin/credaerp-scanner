@@ -171,6 +171,15 @@ class ConnectionProvider extends ChangeNotifier {
       notifyListeners();
     } else if (msg.type == WsMessageType.pairRejected) {
       _lastError = msg.getString('reason') ?? 'Pairing rejected';
+      // The desktop rotates its pairing PIN periodically. Do not keep a stale
+      // PIN in startup preferences after the desktop explicitly rejects it;
+      // otherwise every launch retries the same invalid credential and the
+      // user never gets prompted to scan the current QR code.
+      if ((_lastError ?? '').toLowerCase().contains('invalid pin')) {
+        SharedPreferences.getInstance().then((prefs) {
+          prefs.remove(_prefPin);
+        });
+      }
       notifyListeners();
     } else if (msg.type == WsMessageType.kicked) {
       _lastError = '🚫 ${msg.getString('reason') ?? 'Disconnected by operator'}';
