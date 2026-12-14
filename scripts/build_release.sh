@@ -42,7 +42,11 @@ if [[ ! -s "$artifact" ]]; then
     exit 1
 fi
 
-merged_manifest="$(find build/app/intermediates -path '*merged_manifests*release*AndroidManifest.xml' -type f -print -quit)"
+merged_manifest="$(
+    find build/app/intermediates -type f -name AndroidManifest.xml -print 2>/dev/null |
+        grep -E '/(merged_manifest|merged_manifests|packaged_manifests)/.*release/' |
+        head -n 1 || true
+)"
 if [[ -z "$merged_manifest" ]]; then
     echo "ERROR: release merged manifest was not produced." >&2
     exit 1
@@ -67,7 +71,14 @@ if [[ -z "$apksigner" || ! -x "$apksigner" ]]; then
     echo "ERROR: Android apksigner is required to verify the release APK." >&2
     exit 1
 fi
-"$apksigner" verify --verbose "$artifact"
+verify_status=0
+verify_output="$("$apksigner" verify --verbose "$artifact" 2>&1)" || verify_status=$?
+printf '%s\n' "$verify_output"
+if ! grep -q '^Verifies$' <<< "$verify_output" ||
+   ! grep -Eq 'Verified using v(2|3|3\.1|3\.2) scheme.*: true' <<< "$verify_output"; then
+    echo "ERROR: APK does not have a valid modern Android signature (v2 or newer)." >&2
+    exit "${verify_status:-1}"
+fi
 
 expected_certificate="$(keytool -list -v -keystore "$store_file" -storepass "$store_password" -alias "$key_alias" 2>/dev/null | awk -F': ' '/^[[:space:]]*SHA256:/{print $2; exit}')"
 actual_certificate="$("$apksigner" verify --print-certs "$artifact" 2>/dev/null | awk -F': ' '/SHA-256 digest:/{print $2; exit}')"

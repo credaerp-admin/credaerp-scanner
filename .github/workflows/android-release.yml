@@ -117,8 +117,15 @@ jobs:
           APK="build/app/outputs/flutter-apk/app-release.apk"
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
           test -x "$APKSIGNER"
-          "$APKSIGNER" verify --verbose "$APK"
-          MANIFEST=$(find build/app/intermediates -path '*merged_manifests*release*AndroidManifest.xml' -type f -print -quit)
+          VERIFY_STATUS=0
+          VERIFY_OUTPUT=$("$APKSIGNER" verify --verbose "$APK" 2>&1) || VERIFY_STATUS=$?
+          printf '%s\n' "$VERIFY_OUTPUT"
+          if ! grep -q '^Verifies$' <<< "$VERIFY_OUTPUT" || \
+             ! grep -Eq 'Verified using v(2|3|3\.1|3\.2) scheme.*: true' <<< "$VERIFY_OUTPUT"; then
+            echo "APK does not have a valid modern Android signature (v2 or newer)." >&2
+            exit "${VERIFY_STATUS:-1}"
+          fi
+          MANIFEST=$(find build/app/intermediates -type f -name AndroidManifest.xml -print 2>/dev/null | grep -E '/(merged_manifest|merged_manifests|packaged_manifests)/.*release/' | head -n 1 || true)
           test -n "$MANIFEST"
           grep -q 'android.permission.CAMERA' "$MANIFEST"
           ! grep -q 'android:usesCleartextTraffic="true"' "$MANIFEST"
